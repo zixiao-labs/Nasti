@@ -61,7 +61,7 @@ test(`${backend} official oracle: list, extraction, integrity, executable, sidec
       assert.equal(stat.integrity.blockSize, blockSize);
       const blocks = [];
       for (let i = 0; i < bytes.length; i += blockSize) blocks.push(hash(bytes.subarray(i, i + blockSize)));
-      if (bytes.length % blockSize === 0) blocks.push(hash(Buffer.alloc(0)));
+      if (bytes.length === 0) blocks.push(hash(bytes));
       assert.deepEqual(stat.integrity.blocks, blocks);
       assert.equal(Boolean(stat.unpacked), name.startsWith('native/') || name === '.hidden');
       if (stat.unpacked) assert.deepEqual(await fs.readFile(`${output}.unpacked/${name}`), bytes);
