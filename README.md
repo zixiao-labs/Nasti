@@ -10,7 +10,7 @@
 [![npm](https://img.shields.io/npm/v/@nasti-toolchain%2Fnasti)](https://www.npmjs.com/package/@nasti-toolchain/nasti)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 
-[English](#features) | [文档](https://nasti.zixiaolabs.com) | [快速开始](#quick-start)
+[English](#features) | [文档](https://nasti.zixiaolabs.com) | [快速开始](#quick-start) | [3.0 迁移指南](./MIGRATION_3.0.md)
 
 </div>
 
@@ -359,10 +359,11 @@ export default defineConfig({
 })
 ```
 
-Start 的当前验证基线为 React / Solid Start `1.169.4`，需要 Node `>=22.12`，
-以及应用内显式安装的 `@tanstack/start-plugin-core@1.171.55`、
-`@tanstack/router-generator@1.167.46`。原生适配复用上游的**私有编译器 host**，
+Start 的当前验证基线为 React / Solid Start `1.170.1`，需要 Node `>=22.12`，
+以及应用内显式安装的 `@tanstack/start-plugin-core@1.173.1`、
+`@tanstack/router-generator@1.169.1`。原生适配复用上游的**私有编译器 host**，
 而非其 Vite 插件；编译器版本不匹配会立即报错，升级前须重跑集成测试。
+从 Nasti 2.x 升级时，请按 [3.0 迁移指南](./MIGRATION_3.0.md) 一次更新整组依赖。
 默认查找 `src/router.ts[x]` 的 `getRouter()`、`src/routes/`，
 自动提供 client / server / start 默认入口，不需要 `index.html`。
 
@@ -390,7 +391,7 @@ Rolldown 默认诊断遵循 Nasti 的 `logLevel` / `customLogger`，保留用户
 并在应用内安装 `solid-js`、`@babel/core`、`babel-preset-solid`、`solid-refresh`。
 普通 Solid SPA 使用原生模块服务与 Solid Refresh，服务端 JSX 则编译为 SSR。
 
-Redact 适配目前支持 React 19、`@tanstack/redact@0.2.1`，转发 `preset` 和
+Redact 适配目前支持 React 19，示例使用 `@tanstack/redact@0.3.1`，转发 `preset` 和
 `features`。与官方 Start 集成一致，**普通 SSR 与客户端使用同一套 Redact
 语义**，RSC / `react-server` 环境仍保留真实 React；不能用于 Solid。
 独立 Redact SPA 自动使用 Nasti 的原生 bundled-dev 引擎，避免独立预打包的
@@ -556,11 +557,11 @@ export default defineConfig({
 
 ### Vapor Mode（测试版，需 Vue / `@vue/compiler-sfc` ≥ 3.6）
 
-若仍在使用 Vue 3.5，请先升级依赖（详见 [website/pages/vue.html](./website/pages/vue.html)）：
+请安装同版本的 Vue 和编译器。当前验证版本为 `3.6.0-rc.18`（详见 [Vue 文档](./website/pages/vue.html)）：
 
 ```bash
-npm install vue@3.6.0-rc.15
-npm install -D @vue/compiler-sfc@3.6.0-rc.15
+npm install --save-exact vue@3.6.0-rc.18
+npm install --save-dev --save-exact @vue/compiler-sfc@3.6.0-rc.18
 ```
 
 [Vapor Mode](https://github.com/vuejs/core/releases) 是 Vue 3.6 的 opt-in 编译模式，跳过 Virtual DOM，生成直接 DOM 操作。Nasti 支持单文件标记与环境级强制：
@@ -587,7 +588,7 @@ export default defineConfig({
 
 启用后，终端 stdout 与浏览器控制台各打印一次：
 
-> Vapor is currently a beta feature in Vue and may contain bugs; the current beta version is v3.6.0-rc.15.
+> Vapor is currently a beta feature in Vue and may contain bugs; the current beta version is v3.6.0-rc.18.
 
 终端提示遵循 `logLevel`。Vapor Mode **不适合 SSR**，仅建议用于试验或局部性能热点。
 

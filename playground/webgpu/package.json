@@ -14,7 +14,7 @@
   "devDependencies": {
     "@nasti-toolchain/nasti": "workspace:*",
     "@vgpu/wgsl": "^0.6.0",
-    "@webgpu/types": "^0.1.69",
+    "@webgpu/types": "^0.1.74",
     "typescript": "^6.0.3"
   }
 }

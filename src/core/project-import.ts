@@ -29,23 +29,23 @@ export async function importProjectPackage(root: string, specifier: string): Pro
 
 /**
  * Load Start's private compiler host and expose the route compiler as `compileRoute`.
- * Requires start-plugin-core 1.171.55 and its router-plugin dependency 1.168.48.
+ * Requires start-plugin-core 1.173.1 and its router-plugin dependency 1.170.1.
  * Rejects on version mismatches or resolution, manifest reading/parsing, and
  * module loading/evaluation errors.
  */
 export async function importStartCompiler(root: string): Promise<any> {
   const manifest = new URL(resolveProjectImport(root, '@tanstack/start-plugin-core/package.json'))
   const pkg = JSON.parse(fs.readFileSync(manifest, 'utf8'))
-  if (pkg.version !== '1.171.55') {
+  if (pkg.version !== '1.173.1') {
     throw new Error(
-      `[nasti:start] Expected @tanstack/start-plugin-core@1.171.55, received ${pkg.version}. ` +
+      `[nasti:start] Expected @tanstack/start-plugin-core@1.173.1, received ${pkg.version}. ` +
       'The native compiler host contract must be revalidated before upgrading.',
     )
   }
   const routerManifest = new URL(resolve('@tanstack/router-plugin/package.json', manifest.href))
   const routerPkg = JSON.parse(fs.readFileSync(routerManifest, 'utf8'))
-  if (routerPkg.version !== '1.168.48') {
-    throw new Error('[nasti:start] Expected @tanstack/router-plugin@1.168.48 for route isolation.')
+  if (routerPkg.version !== '1.170.1') {
+    throw new Error('[nasti:start] Expected @tanstack/router-plugin@1.170.1 for route isolation.')
   }
   const [host, compiler, routes, hmr, babelModule] = await Promise.all([
     import(new URL('./dist/esm/start-compiler/host.js', manifest).href),

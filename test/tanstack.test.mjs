@@ -759,5 +759,5 @@ test('Start rejects incompatible compiler versions and live server imports', { s
     name: '@tanstack/start-plugin-core', version: '0.0.0',
     exports: { './package.json': './package.json' },
   }))
-  await assert.rejects(resolveConfig(config(root, 'react'), 'build'), /Expected @tanstack\/start-plugin-core@1.171.55/)
+  await assert.rejects(resolveConfig(config(root, 'react'), 'build'), /Expected @tanstack\/start-plugin-core@1\.173\.1/)
 })

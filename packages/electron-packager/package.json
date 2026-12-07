@@ -17,7 +17,7 @@
     "benchmark": "node scripts/benchmark.mjs"
   },
   "devDependencies": {
-    "@napi-rs/cli": "3.10.8",
+    "@napi-rs/cli": "3.11.1",
     "@electron/asar": "4.0.1"
   },
   "engines": {

@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process'
 import { createServer } from '../dist/index.js'
 
 const VAPOR_BETA_WARNING =
-  'Vapor is currently a beta feature in Vue and may contain bugs; the current beta version is v3.6.0-rc.15.'
+  'Vapor is currently a beta feature in Vue and may contain bugs; the current beta version is v3.6.0-rc.18.'
 
 function createFixture(t, prefix) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), prefix))
@@ -147,7 +147,7 @@ test('Vue Vapor Mode supports template-only vapor SFCs and features.vapor force'
   const only = await server.transformRequest('/src/Only.vue')
   assert.ok(only?.code)
   assert.match(only.code, /__vapor:\s*true/)
-  // rc.15 infers fragment roots at runtime; the compiler no longer emits multiRoot.
+  // The compiler returns all fragment roots for the runtime to handle.
   assert.match(only.code, /return \[n0, n1\]/)
   assert.match(only.code, /console\.warn\(/)
 

@@ -10,7 +10,7 @@ on:
     branches: [main]
 
 jobs:
-  # tsdown 要求 Node ^22.18.0 || >=24.11.0，pnpm 11 自身要求 Node >=22.13，
+  # tsdown 要求 Node ^22.18.0 || ^24.11.0 || >=26.0.0，pnpm 11 自身要求 Node >=22.13，
   # 而 Nasti 发布产物仍支持 Node 20（见 package.json engines）。
   # 因此：构建只跑一次（Node 24）并把 dist/ 作为 artifact 交给测试作业，
   # 测试作业依旧覆盖 20 / 22 / 24 三个运行时。

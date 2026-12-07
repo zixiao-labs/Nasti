@@ -90,8 +90,8 @@ changelog structure: `CHANGELOG.md`; workspace resolution:
 
 Use Node 24 at a version satisfying the actual build toolchain and the package's
 declared pnpm version. The researched baseline is Node >=24.11.0 and
-`pnpm@11.22.0`; do not raise the published package's runtime requirement just to
-run the build. The application runtime still includes Node 20.
+the pnpm version pinned in `package.json`; do not raise the published package's
+runtime requirement just to run the build. The application runtime still includes Node 20.
 Sources: `package.json:25-34`; `.github/workflows/ci.yml:13-38,59-99`.
 
 For implementation, dependency, packaging, or version changes, the normal local

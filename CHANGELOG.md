@@ -1,5 +1,19 @@
 # Changelog
 
+## 3.0.0
+
+**Breaking:** The native TanStack adapters no longer support the previous
+compiler baseline. See the [Nasti 3.0 migration guide](./MIGRATION_3.0.md)
+for the complete dependency matrix and upgrade steps.
+
+- Update Vue and `@vue/compiler-sfc` together to `3.6.0-rc.18` for Vapor Mode.
+- Update Rolldown to `1.4.0` and refresh the compiler and workspace dependencies.
+  Nasti's published Node.js version requirements are unchanged.
+- Upgrade the native TanStack Start baseline to React/Solid Start `1.170.1`
+  and `@tanstack/start-plugin-core` `1.173.1`. Both Start and Router-only
+  apps that use Nasti's adapters need `@tanstack/router-generator` `1.169.1`.
+  Redact `0.3.1` is now supported.
+
 ## 2.11.1
 
 - Fix a race where parallel loads of `nasti.config.ts` or `nasti.config.mts`
