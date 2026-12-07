@@ -66,9 +66,9 @@
     <p>Vue 的 SFC 编译器作为可选依赖，需要手动安装：</p>
     <div class="code-block"><pre>npm install vue
 npm install -D @vue/compiler-sfc</pre></div>
-    <p>Vapor Mode（测试版）需要 <code>vue</code> / <code>@vue/compiler-sfc</code> ≥ 3.6：</p>
-    <div class="code-block"><pre>npm install vue@^3.6.0-0
-npm install -D @vue/compiler-sfc@^3.6.0-0</pre></div>
+    <p>Vapor Mode（测试版）需要同版本的 <code>vue</code> 和 <code>@vue/compiler-sfc</code>。当前验证版本为 <code>3.6.0-rc.18</code>：</p>
+    <div class="code-block"><pre>npm install --save-exact vue@3.6.0-rc.18
+npm install --save-dev --save-exact @vue/compiler-sfc@3.6.0-rc.18</pre></div>
 
     <h2>特性</h2>
     <ul>
@@ -126,7 +126,7 @@ npm install -D @vue/compiler-sfc@^3.6.0-0</pre></div>
     <div class="tip">
       <strong>测试版免责声明：</strong>
       启用 Vapor 时，终端 stdout 与浏览器控制台各打印一次（终端遵循 logLevel）：
-      <em>Vapor is currently a beta feature in Vue and may contain bugs; the current beta version is v3.6.0-rc.15.</em>
+      <em>Vapor is currently a beta feature in Vue and may contain bugs; the current beta version is v3.6.0-rc.18.</em>
       请勿在 SSR 或对稳定性有强要求的生产路径中依赖该模式。
     </div>
 

@@ -32,7 +32,12 @@ try {
   const tarball = path.join(root, packed.filename)
   console.log(`Checking ${pkg.name}@${pkg.version} with npm ${npm(['--version'], root).trim()}`)
 
-  for (const compiler of [null, '0.152.0', '0.153.0']) {
+  // Cover the entire peer range. npm 10 also checks the optional
+  // Redact → vinext → Vite React plugin peer chain during resolution.
+  const compilerVersions = [
+    '0.152.0', '0.153.0', '0.154.0', '0.155.0', '0.156.0', '0.157.0', '0.158.0',
+  ]
+  for (const compiler of [null, ...compilerVersions]) {
     const name = compiler ? `compiler-${compiler}` : 'plain-react'
     const app = path.join(root, name)
     fs.mkdirSync(app)
