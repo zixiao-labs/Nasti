@@ -16,7 +16,9 @@
 
 Nasti 会检查 Start 的私有编译器版本。`@tanstack/start-plugin-core@1.173.1` 会带入 `@tanstack/router-plugin@1.170.1`，不必另行安装 router plugin；如果项目通过 `overrides` 固定了旧版本，请移除冲突的固定项。无需改写 `tanstackStart()` 配置，也不要添加 Vite 插件来绕过版本检查。React 项目如果已经使用 Redact，可以保留 `0.2.1`，也可以一起升级到已验证的 `0.3.1`。
 
-安装后，运行应用的类型检查和生产构建，再用 `pnpm exec nasti preview`（npm 项目用 `npx nasti preview`）确认直接访问嵌套路由能完成 SSR 和 hydration，并验证至少一个 `createServerFn` 调用。若暂时不能升级整组依赖，请继续锁定 `@nasti-toolchain/nasti@2.11.1`。
+安装完成后，**切换到应用目录**，运行应用的类型检查和生产构建，再运行 `pnpm exec nasti preview`（npm 项目用 `npx nasti preview`）。预览默认读取应用目录下的 `dist`；如果构建使用了其他输出目录，请传入相同的路径，例如 `pnpm exec nasti preview --outDir dist-custom`。
+
+在预览中直接访问嵌套路由，确认 SSR 和 hydration 正常，并验证至少一个 `createServerFn` 调用。若暂时不能升级整组依赖，请继续锁定 `@nasti-toolchain/nasti@2.11.1`。
 
 ## 原生 TanStack Router（不使用 Start）
 
