@@ -15,6 +15,7 @@ import type {
 } from '../types.js'
 import { orderPlugins } from './plugin-api.js'
 import { getOrderedPluginHooks, pluginHookFilterMatches } from './plugin-hooks.js'
+import { tracePluginHook, type DevToolsObserver } from './devtools.js'
 
 export class PluginContainer {
   private plugins: NastiPlugin[]
@@ -31,7 +32,11 @@ export class PluginContainer {
   /** Environment API：容器所属环境（未传时为 undefined，行为同 1.x client） */
   readonly environment?: EnvironmentInstance
 
-  constructor(config: ResolvedConfig, environment?: EnvironmentInstance) {
+  constructor(
+    config: ResolvedConfig,
+    environment?: EnvironmentInstance,
+    private devToolsObserver?: DevToolsObserver,
+  ) {
     this.config = config
     this.environment = environment
     // 按 enforce 分组，处理 pre/post 显式依赖并执行稳定拓扑排序
@@ -144,13 +149,11 @@ export class PluginContainer {
   ): Promise<ResolveIdResult> {
     // ssr 标志由环境 consumer 派生（1.x 写死 false；client 环境行为不变）
     const ssr = this.environment?.consumer === 'server'
-    for (const { hook } of getOrderedPluginHooks(this.plugins, 'resolveId')) {
+    for (const { plugin, hook } of getOrderedPluginHooks(this.plugins, 'resolveId')) {
       if (!pluginHookFilterMatches(hook.filter, { id: source, importerId: importer, cwd: this.config.root })) continue
-      const result = await hook.handler.call(
-        this.ctx,
-        source,
-        importer ?? undefined,
-        { isEntry: options.isEntry ?? false, ssr },
+      const result = await tracePluginHook(
+        this.devToolsObserver, this.environment?.name, plugin.name, 'resolveId', source,
+        () => hook.handler.call(this.ctx, source, importer, { isEntry: options.isEntry ?? false, ssr }),
       )
       if (result != null) return result
     }
@@ -159,9 +162,12 @@ export class PluginContainer {
 
   async load(id: string): Promise<LoadResult> {
     return this.withModuleContext(id, 'load', async (ctx) => {
-      for (const { hook } of getOrderedPluginHooks(this.plugins, 'load')) {
+      for (const { plugin, hook } of getOrderedPluginHooks(this.plugins, 'load')) {
         if (!pluginHookFilterMatches(hook.filter, { id, cwd: this.config.root })) continue
-        const result = await hook.handler.call(ctx, id)
+        const result = await tracePluginHook(
+          this.devToolsObserver, this.environment?.name, plugin.name, 'load', id,
+          () => hook.handler.call(ctx, id),
+        )
         if (result != null) return result
       }
       return null
@@ -173,11 +179,14 @@ export class PluginContainer {
       let currentCode = code
       let currentModuleType = moduleType ?? inferModuleType(id)
       let lastResult: Exclude<TransformResult, string | null | undefined> | undefined
-      for (const { hook } of getOrderedPluginHooks(this.plugins, 'transform')) {
+      for (const { plugin, hook } of getOrderedPluginHooks(this.plugins, 'transform')) {
         if (!pluginHookFilterMatches(hook.filter, { id, code: currentCode, moduleType: currentModuleType, cwd: this.config.root })) {
           continue
         }
-        const result = await hook.handler.call(ctx, currentCode, id)
+        const result = await tracePluginHook(
+          this.devToolsObserver, this.environment?.name, plugin.name, 'transform', id,
+          () => hook.handler.call(ctx, currentCode, id),
+        )
         if (result == null) continue
         if (typeof result === 'string') {
           currentCode = result

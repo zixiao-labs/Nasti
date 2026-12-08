@@ -343,6 +343,46 @@ metadata 会转发给 Rolldown；开发管线对 `resolveId`、`load`、`transfo
 `order` 和过滤条件。`renderChunk` 是构建期钩子。`sequential` 仅作为兼容 metadata
 接受：Rolldown 和 Nasti 的开发钩子均按顺序执行。
 
+### 开发工具接口
+
+在插件的 `configureServer(server)` 中使用 `server.devtools`，可实现模块图面板、
+插件检查器或 HMR 时间线，无需接触内部缓存或替换 HMR 发送函数。
+
+| 接口 | 用途 |
+| --- | --- |
+| `getSnapshot()` | 读取各环境的插件名称和当前原生模块图。依赖、导入者、HMR 接受边以同环境的模块 ID 表示；返回可序列化的独立快照，不触发编译，也不包含源代码。 |
+| `subscribe(listener)` | 订阅后续事件：`plugin-hook` 报告 `resolveId`、`load`、`transform` 调用的耗时与结果；`hmr` 报告原生开发服务器广播的消息，不代表浏览器已应用更新。监听器应快速、同步地返回；调用返回的函数即可取消订阅。 |
+| `mount(path, middleware)` | 为工具挂载自己的 UI 或 HTTP API，优先于应用中间件，包括原生 TanStack Start 的 SSR 中间件。 |
+| `server.httpServer` | 现有的 Node HTTP 服务器。需要独立 WebSocket 等传输时可自行接入；插件用 `closeServer` 释放自有资源。 |
+
+下面的示例只返回各环境的模块数量，不把本地文件路径交给浏览器：
+
+```ts
+import type { NastiPlugin } from '@nasti-toolchain/nasti'
+
+export const moduleInspector: NastiPlugin = {
+  name: 'example:module-inspector',
+  apply: 'serve',
+  configureServer({ devtools }) {
+    devtools.mount('/__module-inspector', (req, res, next) => {
+      if (req.method !== 'GET' || req.url !== '/') return next()
+      const summary = devtools.getSnapshot().map(({ name, modules }) => ({
+        name,
+        modules: modules.length,
+      }))
+      res.setHeader('Content-Type', 'application/json')
+      res.setHeader('Cache-Control', 'no-store')
+      res.end(JSON.stringify(summary))
+    })
+  },
+}
+```
+
+默认不开放调试路由，也不注入 UI。快照元数据可能包含本地绝对路径；工具若将数据或
+RPC 暴露给浏览器，应限制在受信的开发环境并自行做访问控制。事件不提供历史回放；
+原生模块图不包含 Rolldown `--bundle` 或第三方驱动内部的图，`hmr` 也不包含
+`--bundle` 的独立传输。构建产物和分块元数据可继续通过 `afterBuildApp` 获取。
+
 ## TanStack Start / Router / Redact 与 Solid（2.8）
 
 这些适配随 Nasti 主包提供，按需启用；**不启动 Vite，不使用 Vite driver**。

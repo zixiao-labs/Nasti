@@ -136,6 +136,70 @@ for (const [framework, useRedact] of [['react', false], ['react', true], ['solid
   })
 }
 
+test('Start compiles macros in separate on-demand dependency bundles', { skip: !supported }, async (t) => {
+  const root = fixture(t, 'react')
+  const shared = fs.realpathSync(path.join(root, 'node_modules/@nasti-toolchain/tanstack-shared'))
+  const start = path.join(root, 'node_modules/@tanstack/react-start')
+  fs.mkdirSync(path.join(shared, 'node_modules/@tanstack'), { recursive: true })
+  fs.symlinkSync(fs.realpathSync(start), path.join(shared, 'node_modules/@tanstack/react-start'), 'junction')
+  fs.writeFileSync(path.join(shared, 'src/index.ts'), `
+    import { createIsomorphicFn } from '@tanstack/react-start'
+    export const sharedLabel = 'Start fixture'
+    export const environmentLabel = createIsomorphicFn().client(() => 'BROWSER_LABEL').server(() => 'SSR_LABEL')()
+  `)
+  const index = path.join(root, 'src/routes/index.tsx')
+  fs.writeFileSync(index, fs.readFileSync(index, 'utf8')
+    .replace('import { createServerFn }', 'import { createServerFn, useServerFn }')
+    .replace('const value = Route.useLoaderData()', 'const value = Route.useLoaderData()\n  const runPost = useServerFn(postServer)')
+    .replace('await postServer()', 'await runPost()'))
+  const events = []
+  const settings = config(root, 'react')
+  settings.plugins.push({
+    name: 'fixture:devtools',
+    configureServer({ devtools }) {
+      devtools.subscribe((event) => events.push(event))
+      devtools.mount('/__inspect', (_req, res) => {
+        res.setHeader('Content-Type', 'application/json')
+        res.end(JSON.stringify(devtools.getSnapshot()))
+      })
+    },
+  })
+  const server = await createServer({
+    ...settings, logLevel: 'error', server: { port: 0, host: '127.0.0.1' },
+  })
+  t.after(() => server.close())
+  await server.listen(0)
+  const url = `http://127.0.0.1:${server.config.server.port}`
+  assert.equal((await fetch(url)).status, 200)
+
+  const linkedUrl = '/@modules/@nasti-toolchain/tanstack-shared'
+  // Make a dependency bundle, rather than a source module, the first macro
+  // transform in the browser environment. The bundle closes before the next.
+  const linked = await server.transformRequest(linkedUrl)
+  assert.match(linked.code, /BROWSER_LABEL/)
+  assert.doesNotMatch(linked.code, /SSR_LABEL/)
+
+  const route = await (await fetch(url + '/src/routes/index.tsx')).text()
+  assert.ok(route.includes(linkedUrl))
+
+  // Load the transitive entry through the browser graph, as Start's client does
+  // with pnpm. Its CSRF factory resolves an internal relative macro import.
+  const runtime = await fetch(url + '/@modules/@tanstack/react-start')
+  assert.equal(runtime.status, 200)
+  const coreUrl = (await runtime.text()).match(/from ["'](\/@modules\/@tanstack\/start-client-core\?id=[^"']+)["']/)[1]
+  const core = await fetch(url + coreUrl)
+  assert.equal(core.status, 200)
+  assert.match(await core.text(), /export \{[^}]*createCsrfMiddleware/)
+  assert.ok(events.some((event) => event.type === 'plugin-hook' && event.environment === 'client' &&
+    event.plugin === 'nasti:tanstack-start' && event.hook === 'transform' &&
+    path.basename(event.id) === 'createCsrfMiddleware.js' && event.outcome === 'handled'))
+  const inspect = await fetch(url + '/__inspect')
+  assert.equal(inspect.status, 200, 'DevTools middleware registered after Start can still serve its own route')
+  const snapshot = await inspect.json()
+  assert.ok(snapshot.find(({ name }) => name === 'client').modules.some(({ url }) => url === coreUrl))
+  if (browsers) await checkBrowser(t, url)
+})
+
 test('Start tracks loaded client dependency inputs without tracking server files', { skip: !supported, timeout: 30000 }, async (t) => {
   const root = fixture(t, 'react')
   const shared = fs.realpathSync(path.join(root, 'node_modules/@nasti-toolchain/tanstack-shared'))

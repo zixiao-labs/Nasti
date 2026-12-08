@@ -117,6 +117,14 @@
     <div class="code-block"><pre><span class="func">configureServer</span>(<span class="type">server</span>: DevServer): void | (() => void)</pre></div>
     <p>自定义开发服务器。返回函数会在内部中间件之后执行。</p>
 
+    <h3>开发工具接口</h3>
+    <p>
+      在 <code>configureServer</code> 中，可使用 <code>server.devtools.getSnapshot()</code>
+      读取原生环境的模块图，用 <code>subscribe(listener)</code> 观察插件钩子耗时和
+      HMR 广播，或用 <code>mount(path, middleware)</code> 在应用中间件前挂载工具自己的界面或接口。
+      Nasti 默认不开放调试路由。
+    </p>
+
     <h3>transformIndexHtml</h3>
     <div class="code-block"><pre><span class="func">transformIndexHtml</span>(<span class="type">html</span>: string): string | HtmlTagDescriptor[] | { html: string; tags: HtmlTagDescriptor[] }</pre></div>
     <p>转换入口 HTML 文件。</p>
