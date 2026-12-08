@@ -14,6 +14,10 @@ allowBuilds:
 # 根本用不到实体包。故关闭自动安装。
 autoInstallPeers: false
 
+overrides:
+  # vgpu@0.6.0 固定了有漏洞的 2.0.0；上游升级后移除此 override。
+  'vgpu@0.6.0>@modelcontextprotocol/server': '2.3.1'
+
 minimumReleaseAgeExclude:
   # Explicit integration baseline; do not exempt the package or scope generally.
   - 'preact-render-to-string@6.8.3'

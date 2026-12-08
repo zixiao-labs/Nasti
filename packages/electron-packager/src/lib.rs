@@ -104,7 +104,6 @@ fn check(root: &Path, entry: &Entry) -> Result<()> {
     Ok(())
 }
 
-// Match @electron/asar 4.0.1's flush: exact block multiples end with an empty hash.
 // A fixed 4 MiB buffer per worker; never buffer a complete large file.
 fn stream(root: &Path, entry: &Entry, mut output: impl Write) -> Result<Value> {
     check(root, entry)?;
@@ -124,7 +123,10 @@ fn stream(root: &Path, entry: &Entry, mut output: impl Write) -> Result<Value> {
             n += read;
         }
         whole.update(&buffer[..n]);
-        blocks.push(format!("{:x}", Sha256::digest(&buffer[..n])));
+        // Match @electron/asar: emit an empty block only for an empty file.
+        if n > 0 || blocks.is_empty() {
+            blocks.push(format!("{:x}", Sha256::digest(&buffer[..n])));
+        }
         output.write_all(&buffer[..n])?;
         total += n as u64;
         if n < BLOCK {

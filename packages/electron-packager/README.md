@@ -62,7 +62,7 @@ worker 上限仍为 8，同时调用多个 pack 会累加资源，应由调用�
 - UTF-8 嵌套/Unicode 路径、dotfiles、空文件/目录；Unix owner executable bit 写入 header，unpacked 文件保留源权限。Windows 没有 Unix executable bit。
 - 输入本身（包括尾随 `/` 或 `/.`）及树内全部 symlink（包括 dangling link）与 socket/FIFO/device 等特殊文件拒绝；系统祖先路径如 macOS `/var` 允许 canonicalize。发现 `.pnpm` 目录拒绝，普通同名 dotfile 允许；要求事先物化 runtime dependencies。
 - 单文件大小最大 `u32::MAX`，扫描阶段拒绝更大的 packed/unpacked 文件（Electron FileInfo.size 为 uint32）。Pickle header string 长度最大 `i32::MAX`，外层 payload 使用 checked u32；不靠分配 2 GiB 测边界。依赖候选 manifest 用预建 `HashSet<PathBuf>` 查询，避免每次线性扫描完整文件索引。
-- 路径排序、header 与文件写出串行确定性；按文件并行计算 SHA256，固定 4 MiB integrity blocks。与官方 4.0.1 一致，空文件有一个空内容块 hash，整块倍数文件末尾也有额外空块 hash。并发上限 `min(available_parallelism, 8)`，每 worker 至多 4 MiB 数据 buffer；metadata/header/hash 数组随文件数及块数增长，不将整个大文件读入内存。
+- 路径排序、header 与文件写出串行确定性；按文件并行计算 SHA256，固定 4 MiB integrity blocks。与当前官方 `@electron/asar` 一致，只有空文件有一个空内容块 hash，非空文件末尾不追加空块。并发上限 `min(available_parallelism, 8)`，每 worker 至多 4 MiB 数据 buffer；metadata/header/hash 数组随文件数及块数增长，不将整个大文件读入内存。
 - 写出阶段再次流式计算 hash，与预计算结果核对，并复查目录快照。两遍读取/再次 hashing 是当前一致性保护的成本，不承诺性能提升。
 - AArch64 保留 `sha2` 的 `asm-aarch64` 硬件 SHA 后端，运行时 CPU 检测支持回退；不使用 `target-cpu=native`。
 - 正常错误时临时目录自动清理，完整数据校验后才发布。ASAR 使用同文件系统 hard-link 原子 no-clobber 发布；需要支持 hard links。sidecar 先独占创建，失败会清理本次创建的目录。ASAR 与 sidecar 不是跨文件原子事务；断电、强制 kill、文件系统清理失败可能留下临时目录或 sidecar，需要人工清理，不能当成成功。
@@ -83,7 +83,7 @@ npm test
 npm run benchmark
 ```
 
-`scripts/compat.mjs` 显式使用官方 `@electron/asar` 4.0.1 作为 oracle，对 CLI 与 binding 检查 list、extractFile/extractAll、每文件/每块 integrity、空文件和块边界、executable、unpack sidecar、确定性与错误不覆盖。还检查稀疏 4 GiB 文件快速拒绝、symlink 尾随路径、manifest 依赖布局、Promise/事件循环进度、无 TLA wrapper 与缺 binding 提示。测试不由仓库裸 `node --test` 隐式发现，避免普通 JS 测试要求 native binary。
+`scripts/compat.mjs` 使用 `package.json` 固定的官方 `@electron/asar` 版本作为 oracle，对 CLI 与 binding 检查 list、extractFile/extractAll、每文件/每块 integrity、空文件和块边界、executable、unpack sidecar、确定性与错误不覆盖。还检查稀疏 4 GiB 文件快速拒绝、symlink 尾随路径、manifest 依赖布局、Promise/事件循环进度、无 TLA wrapper 与缺 binding 提示。测试不由仓库裸 `node --test` 隐式发现，避免普通 JS 测试要求 native binary。
 
 benchmark 只测 ASAR 阶段，assets scenario 固定 1000 × 8 KiB 文件、32 MiB 大文件与 1 MiB unpacked 文件；dependencies scenario 在此基础上添加 200 个根依赖包（各一个 8 KiB 文件及 manifest，每包依赖 20 个 hoisted 包）、20 个 hoisted manifests 和 1 个 nested override manifest，共 4200 次 required dependency 查找。双方启用 SHA256/4 MiB blocks 及相同 native 目录 unpack；每 scenario 先预热一次，再交替执行五次取 median。
 
