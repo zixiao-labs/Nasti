@@ -3,6 +3,14 @@ import type { Logger } from '../core/logger.js'
 import type { DevToolsObserver } from '../core/devtools.js'
 import type { NastiEnvironment } from '../core/environment.js'
 
+function normalizeListenerError(value: unknown): Error {
+  try {
+    return value instanceof Error ? value : new Error(String(value))
+  } catch {
+    return new Error('DevTools listener threw a value that could not be converted to a string')
+  }
+}
+
 export function createDevTools(
   logger: Logger,
   environments: Record<string, NastiEnvironment>,
@@ -17,9 +25,13 @@ export function createDevTools(
         try {
           listener(event)
         } catch (error) {
-          logger.error('[nasti] DevTools event listener failed', {
-            error: error instanceof Error ? error : new Error(String(error)),
-          })
+          try {
+            logger.error('[nasti] DevTools event listener failed', {
+              error: normalizeListenerError(error),
+            })
+          } catch {
+            // Reporting is best-effort: keep delivering events and preserve hook errors.
+          }
         }
       }
     },

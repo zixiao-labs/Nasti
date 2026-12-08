@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import { createServer } from '../dist/index.js'
+import { createLogger, createServer } from '../dist/index.js'
 
 test('DevTools exposes detached per-environment graphs and observes plugin hooks and HMR', { timeout: 10000 }, async (t) => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'nasti-devtools-')))
@@ -18,15 +18,27 @@ test('DevTools exposes detached per-environment graphs and observes plugin hooks
   fs.writeFileSync(dep, 'export const value = 1')
   fs.writeFileSync(path.join(root, 'fail.js'), 'export const unused = 0')
   const events = []
+  const loggedErrors = []
+  const hookFailure = new Error('failed transform')
+  const customLogger = {
+    ...createLogger('silent'),
+    error(message, options) {
+      if (message !== '[nasti] DevTools event listener failed') return
+      loggedErrors.push(options.error)
+      if (options.error.message !== 'broken inspector') throw new Error('broken logger')
+    },
+  }
   const server = await createServer({
     root,
     logLevel: 'silent',
+    customLogger,
     server: { port: 0, host: '127.0.0.1' },
     plugins: [{
       name: 'fixture:inspector',
       configureServer({ devtools }) {
         // Observers cannot change a hook result or prevent other observers.
         devtools.subscribe(() => { throw new Error('broken inspector') })
+        devtools.subscribe(() => { throw Object.create(null) })
       },
       resolveId(source) {
         if (source === 'virtual:inspect') return '\0virtual:inspect'
@@ -36,7 +48,7 @@ test('DevTools exposes detached per-environment graphs and observes plugin hooks
       },
       transform(code, id) {
         if (id === main) return code + '\nexport const marker = true'
-        if (path.basename(id) === 'fail.js') throw new Error('failed transform')
+        if (path.basename(id) === 'fail.js') throw hookFailure
       },
     }],
   })
@@ -49,7 +61,11 @@ test('DevTools exposes detached per-environment graphs and observes plugin hooks
   assert.match((await server.transformRequest('/main.js')).code, /marker/)
   await server.transformRequest('/dep.js')
   await server.transformEnvironmentRequest('ssr', '/main.js')
-  await assert.rejects(server.transformRequest('/fail.js'), /failed transform/)
+  await assert.rejects(server.transformRequest('/fail.js'), (error) => error === hookFailure)
+  assert.deepEqual(loggedErrors.slice(0, 2).map((error) => error.message), [
+    'broken inspector',
+    'DevTools listener threw a value that could not be converted to a string',
+  ])
 
   const traced = events.filter(({ type, plugin }) => type === 'plugin-hook' && plugin === 'fixture:inspector')
   for (const [environment, hook, id, outcome] of [
