@@ -25,6 +25,10 @@ export class ModuleGraph {
     return this.fileToModulesMap.get(file)
   }
 
+  getModules(): readonly ModuleNode[] {
+    return [...this.idToModuleMap.values()]
+  }
+
   /**
    * Modules whose registered entry file lives under `dir` (inclusive).
    * Used when a non-entry source inside a prebundled workspace package changes:

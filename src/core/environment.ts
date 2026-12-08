@@ -25,6 +25,7 @@ import { ModuleGraph } from './module-graph.js'
 import { createNoopHotChannel } from './hot-channel.js'
 import { createDebugger } from './debug.js'
 import { getPluginApi } from './plugin-api.js'
+import type { DevToolsObserver } from './devtools.js'
 
 const debug = createDebugger('nasti:environment')
 
@@ -35,6 +36,8 @@ export interface NastiEnvironmentInit {
   plugins?: NastiPlugin[]
   /** 配置解析阶段创建的共享插件 API；通常自动从 ResolvedConfig 获取 */
   pluginApi?: PluginApi
+  /** @internal Dev hook tracing; disabled for production build environments. */
+  devToolsObserver?: DevToolsObserver
 }
 
 export class NastiEnvironment implements EnvironmentInstance {
@@ -44,6 +47,8 @@ export class NastiEnvironment implements EnvironmentInstance {
   readonly config: ResolvedConfig
   readonly options: ResolvedEnvironmentOptions
   readonly hot: HotChannel
+  /** @internal */
+  readonly devToolsObserver?: DevToolsObserver
   driver?: EnvironmentDriver
 
   /** applyToEnvironment 过滤后的插件（init() 后可用） */
@@ -76,6 +81,7 @@ export class NastiEnvironment implements EnvironmentInstance {
     this.config = config
     this.options = options
     this.hot = init.hot ?? createNoopHotChannel()
+    this.devToolsObserver = init.devToolsObserver
     this.moduleGraph = new ModuleGraph(name)
     this.candidatePlugins = init.plugins ?? config.plugins
     this.pluginApi = init.pluginApi ?? getPluginApi(config)
@@ -90,6 +96,7 @@ export class NastiEnvironment implements EnvironmentInstance {
       this.pluginContainer = new PluginContainer(
         { ...this.config, plugins: this.plugins },
         this,
+        this.devToolsObserver,
       )
       if (this.options.driver) {
         const claimed: Array<{ plugin: NastiPlugin; driver: EnvironmentDriver }> = []

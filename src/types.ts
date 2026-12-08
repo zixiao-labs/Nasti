@@ -8,7 +8,7 @@ import type {
   Plugin as RolldownPlugin,
   RenderedChunk,
 } from 'rolldown'
-import type { IncomingMessage, ServerResponse } from 'node:http'
+import type { IncomingMessage, Server as HttpServer, ServerResponse } from 'node:http'
 import type {
   SFCAsyncStyleCompileOptions,
   SFCParseOptions,
@@ -833,6 +833,10 @@ export interface ResolvedConfig {
 export interface DevServer {
   config: ResolvedConfig
   middlewares: any // connect instance
+  /** Shared Node HTTP server. Tools can attach their own transport if needed. */
+  httpServer: HttpServer
+  /** In-process inspection and opt-in development middleware. */
+  devtools: NastiDevTools
   /**
    * client 环境模块图的别名（back-compat）。
    * @deprecated 跟随 Vite 退役 flat `server.*` 的方向，2.x 移除；
@@ -862,6 +866,61 @@ export interface DevServer {
    */
   ssrLoadModule: (url: string) => Promise<Record<string, unknown>>
 }
+
+export type DevToolsMiddleware = (
+  req: IncomingMessage,
+  res: ServerResponse,
+  next: (error?: unknown) => void,
+) => void
+
+export interface NastiDevTools {
+  /** Mount a tool's HTTP handler before application and framework middleware. No routes are installed by default. */
+  mount: (path: string, middleware: DevToolsMiddleware) => void
+  /** Detached metadata for the current per-environment native module graphs. Does not load modules or include code. */
+  getSnapshot: () => readonly DevToolsEnvironment[]
+  /** Observe future events synchronously, with no replay. Returns an unsubscribe function. */
+  subscribe: (listener: (event: DevToolsEvent) => void) => () => void
+}
+
+export interface DevToolsEnvironment {
+  readonly name: string
+  readonly consumer: EnvironmentInstance['consumer']
+  readonly plugins: readonly string[]
+  readonly modules: readonly DevToolsModule[]
+}
+
+export interface DevToolsModule {
+  readonly id: string
+  readonly url: string
+  readonly file: string | null
+  readonly type: ModuleNode['type']
+  /** Edges refer to IDs in the same environment. */
+  readonly imports: readonly string[]
+  readonly importers: readonly string[]
+  readonly acceptedHmrDeps: readonly string[]
+  readonly isSelfAccepting: boolean
+  readonly transformed: boolean
+  readonly lastHMRTimestamp: number
+}
+
+export type DevToolsPluginHook = 'resolveId' | 'load' | 'transform'
+
+export type DevToolsEvent =
+  | Readonly<{
+      type: 'plugin-hook'
+      environment: string
+      plugin: string
+      hook: DevToolsPluginHook
+      /** The requested specifier for resolveId; the module ID for load and transform. */
+      id: string
+      durationMs: number
+      outcome: 'handled' | 'no-result' | 'error'
+    }>
+  | Readonly<{
+      type: 'hmr'
+      /** Broadcast payload of the native dev server, not a per-client acknowledgment. */
+      payload: Readonly<HmrPayload>
+    }>
 
 export interface ModuleGraph {
   getModuleByUrl: (url: string) => ModuleNode | undefined

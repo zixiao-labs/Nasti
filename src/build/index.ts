@@ -35,6 +35,7 @@ import { loadEnv, buildEnvDefine, ssrDefineOverrides } from '../core/env.js'
 import { getPluginHook, type RolldownHookName } from '../core/plugin-hooks.js'
 import { tryNativeReporterPlugin, reportBuildOutput, warnLargeChunks, displaySize } from './reporter.js'
 import { createDebugger } from '../core/debug.js'
+import { tracePluginHook } from '../core/devtools.js'
 import { getPluginApi, orderPlugins } from '../core/plugin-api.js'
 import { createSsrExternal } from '../core/ssr-external.js'
 import { getSsrConditions } from '../core/ssr-resolve.js'
@@ -194,6 +195,13 @@ export function toRolldownPlugins(
             return typeof value === 'function' ? value.bind(target) : value
           },
         })
+      }
+      if (environment.devToolsObserver?.active && (name === 'resolveId' || name === 'load' || name === 'transform')) {
+        return tracePluginHook(
+          environment.devToolsObserver, environment.name, plugin.name, name,
+          name === 'transform' ? args[1] : args[0],
+          () => hook.handler.apply(context, args),
+        )
       }
       return hook.handler.apply(context, args)
     }

@@ -16,6 +16,7 @@ import { resolveConfig } from '../config/index.js'
 import { NastiEnvironment } from '../core/environment.js'
 import { createWsHotChannel } from '../core/hot-channel.js'
 import { printServerUrls } from '../core/logger.js'
+import { createDevTools } from './devtools.js'
 import { createWebSocketServer } from './ws.js'
 import {
   transformMiddleware,
@@ -49,7 +50,19 @@ export async function createServer(inlineConfig: NastiConfig = {}): Promise<DevS
   // HTTP 服务
   const app = connect()
   const httpServer = http.createServer(app)
-  const ws = createWebSocketServer(httpServer)
+  const environments: Record<string, NastiEnvironment> = {}
+  // Tools own only their mounted prefixes. Register the router before any
+  // bundled/driver/framework middleware can take over the request.
+  const toolsApp = connect()
+  app.use(toolsApp)
+  const devtools = createDevTools(logger, environments, (route, middleware) => {
+    toolsApp.use(route, middleware)
+  })
+  const ws = createWebSocketServer(httpServer, (data) => {
+    if (devtools.observer.active) {
+      devtools.observer.emit({ type: 'hmr', payload: JSON.parse(data) })
+    }
+  })
 
   // ── Environment API：client 环境承载 dev 运行时（per-env 容器/图/热通道）──
   // server consumer 的插件列表带 consumer 标记（css 无 DOM stub），
@@ -60,9 +73,10 @@ export async function createServer(inlineConfig: NastiConfig = {}): Promise<DevS
     mode: 'dev',
     plugins: allPlugins,
     pluginApi,
+    devToolsObserver: devtools.observer,
   })
   await clientEnv.init()
-  const environments: Record<string, NastiEnvironment> = { client: clientEnv }
+  environments.client = clientEnv
   for (const name of Object.keys(config.environments)) {
     if (name === 'client') continue
     const consumer = config.environments[name].consumer
@@ -78,6 +92,7 @@ export async function createServer(inlineConfig: NastiConfig = {}): Promise<DevS
       mode: 'dev',
       plugins: envPlugins,
       pluginApi,
+      devToolsObserver: devtools.observer,
     })
   }
   for (const [name, environment] of Object.entries(environments)) {
@@ -404,6 +419,8 @@ export async function createServer(inlineConfig: NastiConfig = {}): Promise<DevS
   server = {
     config: configWithPlugins,
     middlewares: app,
+    httpServer,
+    devtools: devtools.api,
     moduleGraph: moduleGraph as any,
     watcher,
     ws,
@@ -484,6 +501,7 @@ export async function createServer(inlineConfig: NastiConfig = {}): Promise<DevS
     },
 
     async close() {
+      devtools.close()
       let pluginCloseError: unknown
       for (const plugin of [...config.plugins].reverse()) {
         try {

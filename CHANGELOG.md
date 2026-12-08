@@ -1,5 +1,16 @@
 # Changelog
 
+## 3.1.0
+
+- Fix a TanStack Start development failure where a browser dependency bundle
+  could reuse a closed Rolldown plugin context, returning HTTP 500 instead of
+  loading the dependency with HMR enabled.
+- Add `server.devtools` for native per-environment module graph snapshots,
+  plugin hook timing and outcomes, native HMR broadcasts, and opt-in tool
+  middleware. Expose `server.httpServer` for custom transports. No debug
+  endpoint or UI is enabled by default. The module graph and HMR events do not
+  include Rolldown `--bundle` internals or third-party driver internals.
+
 ## 3.0.1
 
 - Address eight Dependabot alerts in workspace-only dependencies. Update the

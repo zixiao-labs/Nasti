@@ -5,7 +5,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { randomUUID } from 'node:crypto'
 import { isBuiltin } from 'node:module'
 import type {
-  DevServer, EnvironmentBuildOutput, EnvironmentInstance, NastiPlugin, ResolvedConfig,
+  DevServer, EnvironmentBuildOutput, NastiPlugin, ResolvedConfig,
 } from '../types.js'
 import type { NastiEnvironment } from '../core/environment.js'
 import { importStartCompiler, resolveProjectImport } from '../core/project-import.js'
@@ -93,7 +93,6 @@ export function tanstackStart(options: TanStackStartOptions = {}): NastiPlugin {
   let entries: Record<string, string>
   let manifest: unknown
   let functions: Record<string, ServerFunction> = {}
-  const compilers = new WeakMap<EnvironmentInstance, Compiler>()
   let server: DevServer | undefined
   let generation = 0
   let closed = false
@@ -462,43 +461,40 @@ export async function getServerFnById(id) {
         }
         const detectedKinds = host.detectKindsInCode(code,
           environment.consumer === 'client' ? 'client' : 'server')
-        // Match the upstream compiler's pre-scan. Parsing every dependency into
-        // its module cache retains enormous Babel scope graphs across rebuilds.
         if (detectedKinds.size === 0) return routeResult
-        let compiler = compilers.get(environment)
-        if (!compiler) {
-          compiler = host.createStartCompiler({
-            env: environment.consumer === 'client' ? 'client' : 'server',
-            envName: environment.name,
-            root: config.root,
-            framework,
-            providerEnvName: 'ssr',
-            // Client modules and the bundled SSR resolver must share stable,
-            // build-style RPC IDs rather than dev-server-specific module URLs.
-            mode: 'build',
-            getKnownServerFns: () => functions,
-            onServerFnsById: (next: Record<string, ServerFunction>) => host.mergeServerFnsById(functions, next),
-            warn: (message: string) => config.logger.warn(message),
-            resolveId: async (source: string, importer?: string) => {
-              const result = await this.resolve(source, importer)
-              return typeof result === 'string' ? result : result?.external ? null : result?.id ?? null
-            },
-            loadModule: async (moduleId: string) => {
-              const context = this as unknown as {
-                load?: (options: { id: string }) => Promise<{ code?: string | null }>
-              }
-              if (context.load) {
-                const loaded = await context.load({ id: moduleId })
-                compiler!.ingestModule({ id: moduleId, code: loaded.code ?? '' })
-                return
-              }
-              const filename = moduleId.split('?')[0]
-              if (!fs.existsSync(filename)) throw new Error(`[nasti:start] Cannot inspect compiler input ${moduleId}`)
-              compiler!.ingestModule({ id: moduleId, code: fs.readFileSync(filename, 'utf8') })
-            },
-          })
-          compilers.set(environment, compiler)
-        }
+        // Native source transforms and multiple independent Rolldown bundles
+        // share the same dev environment. The compiler's resolve/load closures
+        // belong to this hook invocation, not to that environment: a previous
+        // bundle may already be closed. Keep only the RPC registry shared.
+        const compiler = host.createStartCompiler({
+          env: environment.consumer === 'client' ? 'client' : 'server',
+          envName: environment.name,
+          root: config.root,
+          framework,
+          providerEnvName: 'ssr',
+          // Use the same stable RPC IDs in client modules and the SSR resolver.
+          mode: 'build',
+          getKnownServerFns: () => functions,
+          onServerFnsById: (next: Record<string, ServerFunction>) => host.mergeServerFnsById(functions, next),
+          warn: (message: string) => config.logger.warn(message),
+          resolveId: async (source: string, importer?: string) => {
+            const result = await this.resolve(source, importer)
+            return typeof result === 'string' ? result : result?.external ? null : result?.id ?? null
+          },
+          loadModule: async (moduleId: string) => {
+            const context = this as unknown as {
+              load?: (options: { id: string }) => Promise<{ code?: string | null }>
+            }
+            if (context.load) {
+              const loaded = await context.load({ id: moduleId })
+              compiler.ingestModule({ id: moduleId, code: loaded.code ?? '' })
+              return
+            }
+            const filename = moduleId.split('?')[0]
+            if (!fs.existsSync(filename)) throw new Error(`[nasti:start] Cannot inspect compiler input ${moduleId}`)
+            compiler.ingestModule({ id: moduleId, code: fs.readFileSync(filename, 'utf8') })
+          },
+        })
         // A route with no Start macros can make the second compiler return null;
         // do not lose its server-property isolation or Router HMR transform.
         return await compiler.compile({ code, id, detectedKinds }) ?? routeResult
