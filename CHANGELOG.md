@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.0.1
+
+- Address eight Dependabot alerts in workspace-only dependencies. Update the
+  Electron packager's ASAR test dependency to `@electron/asar` 4.3.4 (using
+  `glob` 14.0.7 and `minimatch` 11.0.10), and use
+  `@modelcontextprotocol/server` 2.3.1 for the WebGPU playground's `vgpu` dependency.
+- Match the updated official ASAR integrity format: empty files retain one empty
+  block hash, and non-empty files no longer append an extra empty block hash.
+  Nasti's published runtime dependencies and Node.js requirements are unchanged.
+
 ## 3.0.0
 
 **Breaking:** The native TanStack adapters no longer support the previous
