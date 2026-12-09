@@ -1,10 +1,7 @@
 <div align="center">
 
 <h1>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="./design/logo/assets/nasti-horizontal-dark.svg">
-    <img alt="Nasti" src="./design/logo/assets/nasti-horizontal-light.svg" width="320" height="100">
-  </picture>
+  <img alt="Nasti" src="./design/logo/assets/nasti-readme.svg" width="320" height="100">
 </h1>
 
 **基于 [Rolldown](https://rolldown.rs) + [OXC](https://oxc.rs) 的高性能 Web 打包器**

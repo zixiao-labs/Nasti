@@ -10,7 +10,8 @@ C 方案以镂空的 N 表现模块路径，以右侧缺口中的珊瑚色半圆
 
 | 场景 | 资源 | 用法 |
 | --- | --- | --- |
-| GitHub README | [浅色横版](./assets/nasti-horizontal-light.svg) · [深色横版](./assets/nasti-horizontal-dark.svg) | 标题居中，图像宽 320px。用 `picture` 按浏览器配色偏好切换，`img` 提供浅色回退和 `Nasti` 替代文本。 |
+| GitHub / npm README | [带底色横版](./assets/nasti-readme.svg) | 标题居中，图像宽 320px，替代文本为 `Nasti`。SVG 自带底色，不依赖页面主题或系统配色；随 npm 包发布，支持离线查看。 |
+| 已知背景的横版展示 | [浅色横版](./assets/nasti-horizontal-light.svg) · [深色横版](./assets/nasti-horizontal-dark.svg) | 透明底，按实际背景选择。 |
 | DevTools Dock | [浅色符号](./assets/nasti-symbol-light.svg) · [深色符号](./assets/nasti-symbol-dark.svg) | 28px 图像，搭配可见工具提示和按钮可访问名称 `Nasti DevTools`。选中状态用 Dock 的底线或背景表达。 |
 | DevTools 面板标题 | 同 Dock | 22px 图像，旁边显示 `Nasti DevTools`。图像用空替代文本，避免重复朗读。 |
 | 浏览器标签 | [自适应 SVG](./assets/nasti-favicon.svg) · [ICO](./assets/nasti-favicon.ico) · [32px PNG](./assets/nasti-favicon-32.png) | 16–20px 使用简化版。右侧缺口和 N 保持通透。 |
