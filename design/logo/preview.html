@@ -2,21 +2,23 @@
 <html lang="zh-CN">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Nasti Hot Path · 展示预览</title>
+<title>Nasti 斜切 N · 展示预览</title>
 <link rel="icon" href="assets/nasti-favicon.svg" type="image/svg+xml">
 <style>
-  :root { color-scheme: light; font-family: system-ui, sans-serif; background: #eceef6; color: #151933; }
+  :root { color-scheme: light; font-family: system-ui, sans-serif; background: #fafafa; color: #171717; }
   * { box-sizing: border-box; }
   body { margin: 0; }
   main { max-width: 1180px; margin: auto; padding: 36px 44px; }
   h1 { margin: 0 0 4px; font-size: clamp(30px, 5vw, 48px); letter-spacing: -.06em; line-height: 1.05; }
   h2 { margin: 21px 0 10px; font-size: 16px; }
   p { margin: 0; }
-  .subtitle { font-size: 14px; color: #545a74; }
+  .subtitle { font-size: 14px; color: #4d4d4d; }
   .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
-  .sample { --surface: #fff; --raised: #f5f6fb; --border: #e0e4ef; --ink: #151933; --muted: #546078; --accent: #244ce8;
-    background: var(--surface); border: 1px solid var(--border); border-radius: 14px; color: var(--ink); overflow: hidden; }
-  .dark { --surface: #111522; --raised: #1a2031; --border: #2e364d; --ink: #f7f8ff; --muted: #9aa8c5; --accent: #7894ff; }
+  .sample { --surface: #fff; --raised: #fafafa; --border: #ebebeb; --ink: #171717; --muted: #4d4d4d; --accent: #144e66;
+    background: var(--surface); border: 1px solid var(--border); border-radius: 8px; color: var(--ink); overflow: hidden; }
+  .dark { --surface: #171717; --raised: #202020; --border: #393939; --ink: #ffffff; --muted: #aaaaaa; --accent: #68bbd1; }
+  .lockups { margin-top: 20px; }
+  .lockups img { display: block; width: min(80%, 240px); height: auto; margin: 16px auto; }
   .caption { display: flex; align-items: center; justify-content: space-between; gap: 8px;
     border-bottom: 1px solid var(--border); color: var(--muted); padding: 9px 15px; font-size: 11px; }
   .readme { padding: 13px 12px 16px; text-align: center; }
@@ -43,7 +45,7 @@
   .foot { display: grid; grid-template-columns: 3fr 2fr; gap: 14px; }
   .palette, .sizes { display: flex; align-items: center; flex-wrap: wrap; gap: 15px; padding: 12px 14px; }
   .swatch { display: flex; align-items: center; gap: 7px; font: 10px ui-monospace, monospace; }
-  .swatch i { width: 25px; height: 25px; border: 1px solid #15193316; border-radius: 6px; background: var(--swatch); }
+  .swatch i { width: 25px; height: 25px; border: 1px solid #17171716; border-radius: 6px; background: var(--swatch); }
   .sizes span { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font: 10px ui-monospace, monospace; }
   img { max-width: 100%; }
   @media (max-width: 680px) {
@@ -53,12 +55,17 @@
 </style>
 <main>
   <header>
-    <h1>Nasti Hot Path</h1>
-    <p class="subtitle">C 方案 · 钴蓝渐变与珊瑚色热更新标记</p>
+    <h1>Nasti 斜切 N</h1>
+    <p class="subtitle">深海蓝 × 翡翠绿</p>
   </header>
 
+  <div class="pair lockups" aria-label="横版标志">
+    <div class="sample"><img src="assets/nasti-horizontal-light.svg" width="240" height="75" alt="Nasti 浅色横版"></div>
+    <div class="sample dark"><img src="assets/nasti-horizontal-dark.svg" width="240" height="75" alt="Nasti 深色横版"></div>
+  </div>
+
   <section aria-labelledby="readme">
-    <h2 id="readme">GitHub README</h2>
+    <h2 id="readme">GitHub / npm README</h2>
     <div class="pair">
       <article class="sample">
         <p class="caption">浅色 <span>横版 · 320 px</span></p>
@@ -119,10 +126,10 @@
     <h2 id="palette">配色与尺寸</h2>
     <div class="foot">
       <div class="sample palette">
-        <span class="swatch"><i style="--swatch: linear-gradient(135deg,#244ce8,#3423ad)"></i>#244CE8 → #3423AD</span>
-        <span class="swatch"><i style="--swatch:#f25437"></i>#F25437</span>
-        <span class="swatch"><i style="--swatch:linear-gradient(135deg,#7894ff,#6253f4)"></i>#7894FF → #6253F4</span>
-        <span class="swatch"><i style="--swatch:#ff876e"></i>#FF876E</span>
+        <span class="swatch"><i style="--swatch:#144e66"></i>#144E66</span>
+        <span class="swatch"><i style="--swatch:#009773"></i>#009773</span>
+        <span class="swatch"><i style="--swatch:#68bbd1"></i>#68BBD1</span>
+        <span class="swatch"><i style="--swatch:#54ecb1"></i>#54ECB1</span>
       </div>
       <div class="sample sizes">
         <span><img src="assets/nasti-favicon.svg" width="16" height="16" alt="">16</span>

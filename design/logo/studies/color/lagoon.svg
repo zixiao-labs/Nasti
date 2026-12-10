@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="256" height="256" viewBox="0 0 256 256" role="img" aria-labelledby="heading">
+  <title id="heading">Nasti · 深海蓝 × 翡翠绿</title>
+  <defs><clipPath id="n"><path d="M18.51 16.16 L18.51 239.53 L74.91 239.53 L74.91 98.15 L179.37 239.69 L237.17 239.69 L237.17 51.66 L179.68 89.04 L179.68 145.59 L79.78 16.16 Z"/></clipPath></defs>
+  <style>@media (prefers-color-scheme:dark){.body{fill:#68BBD1}.end{fill:#54ECB1}}</style>
+  <g clip-path="url(#n)">
+    <rect class="body" width="256" height="256" fill="#144E66"/>
+    <rect class="end" x="179.68" width="77" height="256" fill="#009773"/>
+  </g>
+</svg>
