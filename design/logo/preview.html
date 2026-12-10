@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nasti Hot Path · 展示预览</title>
+<link rel="icon" href="assets/nasti-favicon.svg" type="image/svg+xml">
+<style>
+  :root { color-scheme: light; font-family: system-ui, sans-serif; background: #eceef6; color: #151933; }
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  main { max-width: 1180px; margin: auto; padding: 36px 44px; }
+  h1 { margin: 0 0 4px; font-size: clamp(30px, 5vw, 48px); letter-spacing: -.06em; line-height: 1.05; }
+  h2 { margin: 21px 0 10px; font-size: 16px; }
+  p { margin: 0; }
+  .subtitle { font-size: 14px; color: #545a74; }
+  .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .sample { --surface: #fff; --raised: #f5f6fb; --border: #e0e4ef; --ink: #151933; --muted: #546078; --accent: #244ce8;
+    background: var(--surface); border: 1px solid var(--border); border-radius: 14px; color: var(--ink); overflow: hidden; }
+  .dark { --surface: #111522; --raised: #1a2031; --border: #2e364d; --ink: #f7f8ff; --muted: #9aa8c5; --accent: #7894ff; }
+  .caption { display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    border-bottom: 1px solid var(--border); color: var(--muted); padding: 9px 15px; font-size: 11px; }
+  .readme { padding: 13px 12px 16px; text-align: center; }
+  .readme img { display: block; width: min(100%, 320px); height: auto; margin: 0 auto 3px; }
+  .readme p { font-size: 13px; }
+  .readme .summary { margin-top: 5px; color: var(--muted); }
+  .badges { margin-top: 9px; display: flex; justify-content: center; flex-wrap: wrap; gap: 5px; font: 10px ui-monospace, monospace; }
+  .badges span { border-radius: 4px; overflow: hidden; padding: 2px 5px; background: var(--raised); color: var(--muted); }
+  .doc-links { color: var(--accent); margin-top: 8px; }
+  .dock { display: flex; align-items: center; gap: 6px; padding: 7px 11px; background: var(--raised); border-bottom: 1px solid var(--border); }
+  .dock-icon { display: grid; place-items: center; height: 34px; width: 36px; border-radius: 8px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--border); }
+  .dock-icon.selected { box-shadow: inset 0 -2px 0 var(--accent), inset 0 0 0 1px var(--border); }
+  .dock-icon img { width: 28px; height: 28px; }
+  .dock-glyph { display: grid; place-items: center; width: 29px; height: 34px; color: var(--muted); font: 17px ui-monospace, monospace; }
+  .dock-label { color: var(--muted); font-size: 11px; margin-left: 3px; }
+  .panel { padding: 0 14px 11px; }
+  .panel-title { display: flex; align-items: center; gap: 5px; padding: 8px 0 6px; font-size: 13px; font-weight: 700; }
+  .panel-title img { width: 22px; height: 22px; }
+  .tabs { display: flex; gap: 14px; border-bottom: 1px solid var(--border); color: var(--muted); font-size: 11px; }
+  .tabs span { padding: 4px 0 5px; }
+  .tabs .current { color: var(--accent); border-bottom: 2px solid var(--accent); font-weight: 650; }
+  .module { display: flex; justify-content: space-between; padding: 8px 0 3px; color: var(--muted); font: 11px ui-monospace, monospace; }
+  .module code { color: var(--ink); }
+  .foot { display: grid; grid-template-columns: 3fr 2fr; gap: 14px; }
+  .palette, .sizes { display: flex; align-items: center; flex-wrap: wrap; gap: 15px; padding: 12px 14px; }
+  .swatch { display: flex; align-items: center; gap: 7px; font: 10px ui-monospace, monospace; }
+  .swatch i { width: 25px; height: 25px; border: 1px solid #15193316; border-radius: 6px; background: var(--swatch); }
+  .sizes span { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font: 10px ui-monospace, monospace; }
+  img { max-width: 100%; }
+  @media (max-width: 680px) {
+    main { padding: 25px 16px; }
+    .pair, .foot { grid-template-columns: 1fr; }
+  }
+</style>
+<main>
+  <header>
+    <h1>Nasti Hot Path</h1>
+    <p class="subtitle">C 方案 · 钴蓝渐变与珊瑚色热更新标记</p>
+  </header>
+
+  <section aria-labelledby="readme">
+    <h2 id="readme">GitHub README</h2>
+    <div class="pair">
+      <article class="sample">
+        <p class="caption">浅色 <span>横版 · 320 px</span></p>
+        <div class="readme">
+          <img src="assets/nasti-readme.svg" width="320" height="100" alt="Nasti">
+          <p><strong>基于 Rolldown + OXC 的高性能 Web 打包器</strong></p>
+          <p class="summary">兼容 Vite 插件生态，内置 React、Vue、Solid、Svelte 和 Preact 支持</p>
+          <div class="badges"><span>CI</span><span>npm</span><span>MIT</span></div>
+          <p class="doc-links">English · 文档 · 快速开始 · 3.0 迁移指南</p>
+        </div>
+      </article>
+      <article class="sample dark">
+        <p class="caption">深色 <span>横版 · 320 px</span></p>
+        <div class="readme">
+          <img src="assets/nasti-readme.svg" width="320" height="100" alt="Nasti">
+          <p><strong>基于 Rolldown + OXC 的高性能 Web 打包器</strong></p>
+          <p class="summary">兼容 Vite 插件生态，内置 React、Vue、Solid、Svelte 和 Preact 支持</p>
+          <div class="badges"><span>CI</span><span>npm</span><span>MIT</span></div>
+          <p class="doc-links">English · 文档 · 快速开始 · 3.0 迁移指南</p>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <section aria-labelledby="devtools">
+    <h2 id="devtools">DevTools · Dock 和面板标题</h2>
+    <div class="pair">
+      <article class="sample">
+        <p class="caption">浅色 <span>Dock 28 px · 面板 22 px</span></p>
+        <div class="dock">
+          <span class="dock-glyph" aria-hidden="true">⌘</span>
+          <span class="dock-icon selected"><img src="assets/nasti-symbol-light.svg" alt="Nasti"></span>
+          <span class="dock-label">Nasti DevTools</span>
+        </div>
+        <div class="panel">
+          <p class="panel-title"><img src="assets/nasti-symbol-light.svg" alt="">Nasti DevTools</p>
+          <div class="tabs"><span class="current">Modules</span><span>Plugins</span><span>HMR</span></div>
+          <p class="module"><code>src/main.ts</code><span>client</span></p>
+        </div>
+      </article>
+      <article class="sample dark">
+        <p class="caption">深色 <span>Dock 28 px · 面板 22 px</span></p>
+        <div class="dock">
+          <span class="dock-glyph" aria-hidden="true">⌘</span>
+          <span class="dock-icon selected"><img src="assets/nasti-symbol-dark.svg" alt="Nasti"></span>
+          <span class="dock-label">Nasti DevTools</span>
+        </div>
+        <div class="panel">
+          <p class="panel-title"><img src="assets/nasti-symbol-dark.svg" alt="">Nasti DevTools</p>
+          <div class="tabs"><span class="current">Modules</span><span>Plugins</span><span>HMR</span></div>
+          <p class="module"><code>src/main.ts</code><span>client</span></p>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <section aria-labelledby="palette">
+    <h2 id="palette">配色与尺寸</h2>
+    <div class="foot">
+      <div class="sample palette">
+        <span class="swatch"><i style="--swatch: linear-gradient(135deg,#244ce8,#3423ad)"></i>#244CE8 → #3423AD</span>
+        <span class="swatch"><i style="--swatch:#f25437"></i>#F25437</span>
+        <span class="swatch"><i style="--swatch:linear-gradient(135deg,#7894ff,#6253f4)"></i>#7894FF → #6253F4</span>
+        <span class="swatch"><i style="--swatch:#ff876e"></i>#FF876E</span>
+      </div>
+      <div class="sample sizes">
+        <span><img src="assets/nasti-favicon.svg" width="16" height="16" alt="">16</span>
+        <span><img src="assets/nasti-symbol-light.svg" width="24" height="24" alt="">24</span>
+        <span><img src="assets/nasti-symbol-light.svg" width="32" height="32" alt="">32</span>
+        <span><img src="assets/nasti-app-icon.svg" width="40" height="40" alt="">App icon</span>
+      </div>
+    </div>
+  </section>
+</main>
+</html>

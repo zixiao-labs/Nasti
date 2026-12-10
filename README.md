@@ -1,6 +1,8 @@
 <div align="center">
 
-# Nasti
+<h1>
+  <img alt="Nasti" src="./design/logo/assets/nasti-readme.svg" width="320" height="100">
+</h1>
 
 **基于 [Rolldown](https://rolldown.rs) + [OXC](https://oxc.rs) 的高性能 Web 打包器**
 
