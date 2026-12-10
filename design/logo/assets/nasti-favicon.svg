@@ -1,8 +1,15 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="224" height="224" viewBox="16 16 224 224" role="img" aria-labelledby="title">
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-labelledby="title">
   <title id="title">Nasti</title>
-  <style>
-    path { fill: #244CE8; }
-    @media (prefers-color-scheme: dark) { path { fill: #7894FF; } }
-  </style>
-  <path fill="#244CE8" d="M68 32H188A40 40 0 0 1 228 72V88H200V72Q200 58 186 58Q172 58 172 72V152L84 64Q78 58 72 58Q58 58 58 72V184Q58 198 72 198Q86 198 86 184V104L174 192Q180 198 186 198Q200 198 200 184V118H228V184A40 40 0 0 1 188 224H68A40 40 0 0 1 28 184V72A40 40 0 0 1 68 32Z"/>
+  <style>@media (prefers-color-scheme: dark) { .body { fill: #68BBD1; } .end { fill: #54ECB1; } }</style>
+  <g id="symbol">
+    <defs>
+      <clipPath id="n">
+        <path d="M18.51 16.16 L18.51 239.53 L74.91 239.53 L74.91 98.15 L179.37 239.69 L237.17 239.69 L237.17 51.66 L179.68 89.04 L179.68 145.59 L79.78 16.16 Z" />
+      </clipPath>
+    </defs>
+    <g clip-path="url(#n)">
+      <rect class="body" width="256" height="256" fill="#144E66" />
+      <rect class="end" x="179.68" width="77" height="256" fill="#009773" />
+    </g>
+  </g>
 </svg>

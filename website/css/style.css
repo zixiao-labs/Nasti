@@ -44,11 +44,7 @@ a:hover { text-decoration: underline; }
   backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--border);
 }
-.navbar-brand {
-  font-size: 1.25rem; font-weight: 700; color: var(--text);
-  display: flex; align-items: center; gap: 0.5rem;
-}
-.navbar-brand span { color: var(--accent); }
+.navbar-brand, .navbar-brand img { display: block; }
 .navbar-links { display: flex; gap: 1.5rem; list-style: none; }
 .navbar-links a { color: var(--text-dim); font-size: 0.9rem; font-weight: 500; transition: color 0.2s; }
 .navbar-links a:hover, .navbar-links a.active { color: var(--text); text-decoration: none; }
@@ -62,8 +58,8 @@ a:hover { text-decoration: underline; }
   padding: 6rem 2rem 4rem;
   background: radial-gradient(ellipse at 50% 0%, var(--accent-glow) 0%, transparent 60%);
 }
-.hero h1 { font-size: 4rem; font-weight: 800; letter-spacing: -0.03em; margin-bottom: 1rem; }
-.hero h1 span { color: var(--accent); }
+.hero h1 { margin-bottom: 1rem; }
+.hero h1 img { display: block; width: min(320px, 70vw); height: auto; }
 .hero .tagline { font-size: 1.25rem; color: var(--text-dim); max-width: 600px; margin-bottom: 2.5rem; }
 .hero-actions { display: flex; gap: 1rem; flex-wrap: wrap; justify-content: center; }
 
@@ -198,7 +194,6 @@ a:hover { text-decoration: underline; }
 
 /* ===== Responsive ===== */
 @media (max-width: 768px) {
-  .hero h1 { font-size: 2.5rem; }
   .sidebar { display: none; }
   .doc-content { margin-left: 0; padding: 2rem 1.5rem; }
   .navbar-links { display: none; }
