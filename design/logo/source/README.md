@@ -1,6 +1,6 @@
 # Nasti 标志原稿
 
-A「斜切 N」的黑白草图由 ImageGen 生成。OpenCV 提取阈值轮廓并简化直线边缘，得到标志母版。正式版沿用这条轮廓，在右竖笔的内侧边缘分色。字标采用配色样张中已转为路径的 Geist Regular。
+A「斜切 N」的黑白草图由 ImageGen 生成。OpenCV 提取阈值轮廓并简化直线边缘，得到标志母版。正式版沿用这条轮廓，在右竖笔的内侧边缘分色。字标由 [Geist Regular](https://github.com/vercel/geist-font/blob/main/fonts/Geist/ttf/Geist-Regular.ttf) 的字形转为路径，轮廓见[独立字标 SVG](../assets/nasti-wordmark.svg)。
 
 [生成草图](../studies/monochrome/sketches/a-cut-n.png) · [A 方案提示词](../studies/monochrome/sketches/prompts.md#a) · [描摹母版](../studies/monochrome/a-cut-n.svg) · [选定的配色稿](../studies/color/lagoon.svg)
 
