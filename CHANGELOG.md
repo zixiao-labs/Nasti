@@ -1,5 +1,19 @@
 # Changelog
 
+## 3.2.0
+
+- Add the opt-in Vize Vue SFC compiler beta via
+  `environments.<name>.vue.compiler: 'vize'`. It uses the consuming project's
+  `@vizejs/native@0.878.0` on Node.js 22.12+ and supports client-side VDOM SFCs,
+  JS/TS, scoped CSS, and JS source maps. SSR and Vapor are not supported with
+  Vize, and hot updates reset component-local state without refreshing the
+  page. `@vue/compiler-sfc` remains the default, including on Node.js 20.
+- Add `pnpm benchmark:vue` to compare first dev transforms and complete
+  production builds with both Vue compilers. See the [Vue documentation](./README.md#vize-编译器beta)
+  for setup, limitations, and reference results.
+- Refresh the Nasti branding in the README and documentation, and correct the
+  copyright holder in `LICENSE`.
+
 ## 3.1.0
 
 - Fix a TanStack Start development failure where a browser dependency bundle

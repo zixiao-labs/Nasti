@@ -145,8 +145,8 @@ jobs:
         env:
           NASTI_BROWSER_TESTS: '1'
 
-      - name: Verify Svelte and Preact rendering and state-preserving HMR
-        run: node --test test/svelte-preact.test.mjs
+      - name: Verify Svelte, Preact and Vue Vize rendering and HMR
+        run: node --test test/svelte-preact.test.mjs test/vue-vize.test.mjs
         env:
           NASTI_BROWSER_TESTS: '1'
 
