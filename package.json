@@ -1,6 +1,6 @@
 {
   "name": "@nasti-toolchain/nasti",
-  "version": "3.1.0",
+  "version": "3.2.0",
   "publishConfig": {
     "access": "public"
   },
@@ -63,7 +63,8 @@
     "dev": "tsdown --watch",
     "test": "pnpm build && pnpm test:run",
     "test:run": "node --test",
-    "test:install": "pnpm build && node scripts/npm-install-smoke.mjs"
+    "test:install": "pnpm build && node scripts/npm-install-smoke.mjs",
+    "benchmark:vue": "node scripts/benchmark-vue.mjs"
   },
   "dependencies": {
     "cac": "7.1.1",
@@ -89,6 +90,7 @@
     "@types/picomatch": "^4.0.3",
     "@types/ws": "^8.18.2",
     "@vgpu/wgsl": "^0.6.0",
+    "@vizejs/native": "0.878.0",
     "oxc-transform-react": "^0.158.0",
     "tsdown": "^0.23.8",
     "typescript": "^6.0.3",
@@ -105,6 +107,7 @@
     "@tanstack/redact": "~0.2.1 || ~0.3.1",
     "@tanstack/router-generator": "1.169.1",
     "@tanstack/start-plugin-core": "1.173.1",
+    "@vizejs/native": "0.878.0",
     "babel-preset-solid": "^1.9.16",
     "oxc-transform-react": ">=0.152.0 <0.159.0",
     "react-server-dom-webpack": "^19.0.0",
@@ -128,6 +131,9 @@
       "optional": true
     },
     "@tanstack/start-plugin-core": {
+      "optional": true
+    },
+    "@vizejs/native": {
       "optional": true
     },
     "babel-preset-solid": {
