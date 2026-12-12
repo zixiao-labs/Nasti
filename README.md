@@ -24,7 +24,7 @@
 - **OXC 转译** - Rust 编写的 TS/JSX/TSX 转译器，比 Babel 快 20-50x
 - **Vite 插件兼容** - 直接使用现有 Vite/Rollup 插件（resolveId / load / transform）
 - **内置 React 支持** - JSX 自动转换 + React Fast Refresh HMR
-- **内置 Vue 支持** - SFC 编译 + Vue HMR；测试版支持 Vue 3.6 Vapor Mode（可选依赖 `@vue/compiler-sfc`）
+- **内置 Vue 支持** - SFC 编译 + Vue HMR；测试版支持 Vue 3.6 Vapor Mode 和 Vize 编译器
 - **内置 Solid 支持** - 原生 DOM / SSR JSX 编译、`solid` 条件导出与 Solid Refresh
 - **内置 Svelte 5 支持** - 组件 / runes 模块编译、CSS 抽取、HMR 与 SSR
 - **内置 Preact 支持** - OXC JSX/TSX 自动运行时、Prefresh HMR 与 SSR
@@ -633,6 +633,38 @@ export default defineConfig({
 > Vapor is currently a beta feature in Vue and may contain bugs; the current beta version is v3.6.0-rc.18.
 
 终端提示遵循 `logLevel`。Vapor Mode **不适合 SSR**，仅建议用于试验或局部性能热点。
+
+### Vize 编译器（Beta）
+
+默认仍使用 `@vue/compiler-sfc`。[Vize](https://vizejs.dev/zh-CN/index.html) 是可按环境启用的 Rust SFC 编译器，不替换 Vue 运行时。需要 Node.js **22.12+**；在应用目录显式安装原生包：
+
+```bash
+npm install -D --save-exact @vizejs/native@0.878.0
+```
+
+```ts
+export default defineConfig({
+  framework: 'vue',
+  environments: {
+    client: {
+      vue: { compiler: 'vize' },
+    },
+  },
+})
+```
+
+Beta 支持客户端 VDOM SFC、JS/TS、普通与 scoped CSS、`transformSfc` 和 JS sourcemap。热更新会重新挂载组件（不保留局部状态），不会重载页面。尚不支持 SSR、Vapor、CSS sourcemap、预处理器、CSS Modules、外部 `src` 块、自定义块或 `compiler-sfc` 专用选项及 `transformTemplate` / `transformStyle`。模板中的静态资源 URL 不会转换为导入，需要时请在脚本中显式导入。遇到不支持的配置或原生包无法加载时不会静默回退；移除 `compiler` 或改回 `'vue'` 即可恢复默认编译器。
+
+在 Nasti 源码仓库运行 `pnpm build && pnpm benchmark:vue` 可复现基准测试。脚本默认用 300 个含 `<script setup lang="ts">`、模板和 scoped CSS 的 SFC，预热后交替测量两种编译器各 7 次，报告 dev 首次转换（SFC + CSS）和完整生产构建的中位数与范围。
+
+本机参考结果（Apple M1 Pro、Node.js 24.15.0、关闭 sourcemap）：
+
+| 场景 | `@vue/compiler-sfc` 3.6.0-rc.18 | Vize 0.878.0 | 速度比 |
+| --- | ---: | ---: | ---: |
+| dev 首次转换 | 1364.1 ms | 886.8 ms | 1.54× |
+| 完整生产构建 | 192.0 ms | 135.5 ms | 1.42× |
+
+这是合成项目的单机结果，不包含浏览器启动，也不代表所有应用的提速幅度。
 
 ## Electron 支持
 
