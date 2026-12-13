@@ -584,7 +584,9 @@ export async function transformRequest(
 
   // 通过插件管道 transform
   const moduleType = loaded && typeof loaded !== 'string' ? loaded.moduleType : undefined
-  const pluginResult = await pluginContainer.transform(code, filePath, moduleType)
+  const pluginResult = await pluginContainer.transform(
+    code, filePath, moduleType, () => mod.invalidationVersion === transformVersion,
+  )
   if (pluginResult) {
     code = typeof pluginResult === 'string' ? pluginResult : pluginResult.code
     if (typeof pluginResult !== 'string') map = pluginResult.map

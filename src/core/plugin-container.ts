@@ -17,6 +17,13 @@ import { orderPlugins } from './plugin-api.js'
 import { getOrderedPluginHooks, pluginHookFilterMatches } from './plugin-hooks.js'
 import { tracePluginHook, type DevToolsObserver } from './devtools.js'
 
+const transformValidity = new WeakMap<PluginContext, () => boolean>()
+
+/** Whether the dev request that supplied this transform's source is still current. */
+export function isCurrentTransform(context: PluginContext): boolean {
+  return transformValidity.get(context)?.() ?? true
+}
+
 export class PluginContainer {
   private plugins: NastiPlugin[]
   private config: ResolvedConfig
@@ -174,8 +181,14 @@ export class PluginContainer {
     })
   }
 
-  async transform(code: string, id: string, moduleType?: string): Promise<TransformResult> {
+  async transform(
+    code: string,
+    id: string,
+    moduleType?: string,
+    isCurrent?: () => boolean,
+  ): Promise<TransformResult> {
     return this.withModuleContext(id, 'transform', async (ctx) => {
+      if (isCurrent) transformValidity.set(ctx, isCurrent)
       let currentCode = code
       let currentModuleType = moduleType ?? inferModuleType(id)
       let lastResult: Exclude<TransformResult, string | null | undefined> | undefined

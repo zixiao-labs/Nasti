@@ -24,6 +24,12 @@ const color: string = 'red'
 `
 const styleQuery = '/App.vue?vue&type=style&index=0&lang.css'
 
+function signal() {
+  let resolve
+  const promise = new Promise((done) => { resolve = done })
+  return { promise, resolve }
+}
+
 function tempDir(t) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'nasti-vize-')))
   t.after(() => fs.rmSync(dir, { force: true, recursive: true }))
@@ -119,9 +125,9 @@ test('Vize keeps the new styles when an older transform finishes after HMR', {
   timeout: 5000,
 }, async (t) => {
   const f = fixture(t)
-  const entered = Promise.withResolvers()
-  const resume = Promise.withResolvers()
-  const updated = Promise.withResolvers()
+  const entered = signal()
+  const resume = signal()
+  const updated = signal()
   let transforms = 0
   t.after(resume.resolve)
   const server = await f.serve({
@@ -153,68 +159,104 @@ test('Vize keeps the new styles when an older transform finishes after HMR', {
   assert.equal(transforms, 2, 'the newer transform should still be cached')
 })
 
-test('Vize retries a cold style request invalidated before the newer transform finishes', {
+test('Vize does not cache stale parent source delayed by a preceding plugin hook', {
   skip: !vizeSupported,
   timeout: 5000,
 }, async (t) => {
   const f = fixture(t)
-  const oldStarted = Promise.withResolvers()
-  const newStarted = Promise.withResolvers()
-  const releaseOld = Promise.withResolvers()
-  const releaseNew = Promise.withResolvers()
-  const updated = Promise.withResolvers()
-  let firstNewTransform = true
-  t.after(() => {
-    releaseOld.resolve()
-    releaseNew.resolve()
-  })
+  const entered = signal()
+  const resume = signal()
+  const updated = signal()
+  t.after(resume.resolve)
   const server = await f.serve({
-    plugins: [{ name: 'observe-hmr', handleHotUpdateApp: updated.resolve }],
-    environments: { client: { vue: {
-      ...vize,
-      async transformSfc(source) {
-        if (source === appSource) {
-          oldStarted.resolve()
-          await releaseOld.promise
-        } else if (firstNewTransform) {
-          firstNewTransform = false
-          newStarted.resolve()
-          await releaseNew.promise
-        }
-        return source
+    plugins: [{
+      name: 'delay-old-source',
+      transform: {
+        order: 'pre',
+        async handler(source) {
+          if (source === appSource) {
+            entered.resolve()
+            await resume.promise
+          }
+        },
       },
-    } } },
+      handleHotUpdateApp: updated.resolve,
+    }],
   })
   server.watcher.unwatch(f.config.root)
-  const pendingStyle = server.transformRequest(styleQuery)
-  await Promise.race([oldStarted.promise, pendingStyle])
+  const stale = server.transformRequest('/App.vue')
+  await Promise.race([entered.promise, stale])
   f.write('App.vue', appSource.replace('v-bind(color)', 'blue'))
   server.watcher.emit('change', path.join(f.config.root, 'App.vue'))
-  await newStarted.promise
-  releaseOld.resolve()
-  assert.match((await pendingStyle)?.code, /color:\s*blue/)
-  releaseNew.resolve()
   await updated.promise
+  resume.resolve()
+  await stale
+  assert.match((await server.transformRequest(styleQuery)).code, /color:\s*blue/)
 })
 
-test('Vize dev style loader checks the real parent path even with cached CSS', {
-  skip: !vizeSupported,
-}, async (t) => {
-  const external = tempDir(t)
-  fs.writeFileSync(path.join(external, 'App.vue'), appSource)
-  const f = fixture(t)
-  const server = await f.serve()
-  const link = path.join(f.config.root, 'external')
-  fs.symlinkSync(external, link, 'junction')
-  const parent = path.join(link, 'App.vue')
-  const styleId = `${parent}?${styleQuery.split('?')[1]}`
-  const { pluginContainer } = server.environments.client
-  const denied = /Style request is outside the allowed filesystem paths/
-  await assert.rejects(pluginContainer.load(styleId), denied)
-  // Populate the cache from in-memory source without using the style loader.
-  await pluginContainer.transform(appSource, parent)
-  await assert.rejects(pluginContainer.load(styleId), denied)
-})
+for (const compiler of ['vue', 'vize']) {
+  const needsVize = compiler === 'vize'
+  test(`${compiler} retries a cold style request invalidated before the newer transform finishes`, {
+    skip: needsVize && !vizeSupported,
+    timeout: 5000,
+  }, async (t) => {
+    const f = fixture(t, needsVize)
+    const oldStarted = signal()
+    const newStarted = signal()
+    const releaseOld = signal()
+    const releaseNew = signal()
+    const updated = signal()
+    let firstNewTransform = true
+    t.after(() => {
+      releaseOld.resolve()
+      releaseNew.resolve()
+    })
+    const server = await f.serve({
+      plugins: [{ name: 'observe-hmr', handleHotUpdateApp: updated.resolve }],
+      environments: { client: { vue: {
+        compiler,
+        async transformSfc(source) {
+          if (source === appSource) {
+            oldStarted.resolve()
+            await releaseOld.promise
+          } else if (firstNewTransform) {
+            firstNewTransform = false
+            newStarted.resolve()
+            await releaseNew.promise
+          }
+          return source
+        },
+      } } },
+    })
+    server.watcher.unwatch(f.config.root)
+    const pendingStyle = server.transformRequest(styleQuery)
+    await Promise.race([oldStarted.promise, pendingStyle])
+    f.write('App.vue', appSource.replace('v-bind(color)', 'blue'))
+    server.watcher.emit('change', path.join(f.config.root, 'App.vue'))
+    await newStarted.promise
+    releaseOld.resolve()
+    assert.match((await pendingStyle)?.code, /color:\s*blue/)
+    releaseNew.resolve()
+    await updated.promise
+  })
+
+  test(`${compiler} dev style requests check the real parent path even with a warm cache`, {
+    skip: needsVize && !vizeSupported,
+  }, async (t) => {
+    const external = tempDir(t)
+    fs.writeFileSync(path.join(external, 'App.vue'), appSource)
+    const f = fixture(t, needsVize)
+    const server = await f.serve({ environments: { client: { vue: { compiler } } } })
+    const link = path.join(f.config.root, 'external')
+    fs.symlinkSync(external, link, 'junction')
+    const { pluginContainer } = server.environments.client
+    const denied = /Style request is outside the allowed filesystem paths/
+    await assert.rejects(server.transformRequest(`/external${styleQuery}`), denied)
+    // Populate the compiler's cache without using the style loader.
+    await pluginContainer.transform(appSource, path.join(link, 'App.vue'))
+    await assert.rejects(server.transformRequest(`/external${styleQuery}`), denied)
+  })
+}
 
 test('Vize dev styles can load from a plugin-backed virtual SFC', {
   skip: !vizeSupported,

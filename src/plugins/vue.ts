@@ -3,6 +3,7 @@ import crypto from 'node:crypto'
 import { readFile, realpath } from 'node:fs/promises'
 import type {
   NastiPlugin,
+  PluginContext,
   ResolvedConfig,
   VueEnvironmentOptions,
   VueSfcSourceTransform,
@@ -14,6 +15,7 @@ import {
   SourceNode,
   type RawSourceMap,
 } from 'source-map-js'
+import { isCurrentTransform } from '../core/plugin-container.js'
 import { transformCode } from '../core/transformer.js'
 import { createDebugger } from '../core/debug.js'
 import { isAllowedDevModulePath } from '../server/fs-allow.js'
@@ -63,14 +65,62 @@ export function vuePlugin(
     ? createVizeCompiler(config, environmentName, vueOptions)
     : undefined
   const vizeStyleCache = new Map<string, string[]>()
-  const vizeStyleGenerations = new Map<string, number>()
-  const vizeStyleGeneration = (filename: string) => vizeStyleGenerations.get(filename) ?? 0
+  const sfcGenerations = new Map<string, number>()
+  const sfcGeneration = (filename: string) => sfcGenerations.get(filename) ?? 0
+  const trackSfcGeneration = (filename: string) => {
+    const generation = sfcGeneration(filename)
+    return () => generation === sfcGeneration(filename)
+  }
+
+  async function resolveStyleParent(
+    filename: string,
+    environment: PluginContext['environment'],
+  ): Promise<{ sourcePath: string | null } | null> {
+    // Virtual parents have no disk source; they can only supply cached styles.
+    if (filename.startsWith('\0')) return { sourcePath: null }
+    if (!isDev) return { sourcePath: filename }
+
+    const sourcePath = await realpath(filename).catch((error) => {
+      if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null
+      throw error
+    })
+    if (sourcePath == null) {
+      const parent = environment?.moduleGraph.getModuleById(filename)
+      return parent?.file === null && parent.transformResult != null ? { sourcePath: null } : null
+    }
+    if (!isAllowedDevModulePath(sourcePath, await realpath(config.root))) {
+      // Returning null would let the server fall back to reading the parent.
+      throw new Error('[nasti:vue] Style request is outside the allowed filesystem paths')
+    }
+    return { sourcePath }
+  }
+
+  async function loadStyleData<T>(
+    filename: string,
+    environment: PluginContext['environment'],
+    cache: Map<string, T>,
+    load: (sourcePath: string, isCurrent: () => boolean) => Promise<T | null>,
+  ): Promise<T | null> {
+    for (;;) {
+      const parent = await resolveStyleParent(filename, environment)
+      if (parent == null) return null
+      const cached = cache.get(filename)
+      if (cached !== undefined) return cached
+      if (parent.sourcePath == null) return null
+
+      // A cold style request can be invalidated during its read or transform.
+      const isCurrent = trackSfcGeneration(filename)
+      const result = await load(parent.sourcePath, isCurrent)
+      if (!isCurrent()) continue
+      if (result != null) cache.set(filename, result)
+      return result
+    }
+  }
 
   async function compileVize(
     compile: NonNullable<typeof vize>,
     source: string,
     filename: string,
-    generation = vizeStyleGeneration(filename),
   ) {
     const context = { filename, environmentName, type: 'sfc' } as const
     const transformed = await applySourceTransform(vueOptions.transformSfc, source, context)
@@ -79,9 +129,6 @@ export function vuePlugin(
       transformed.code, filename, `data-v-${scopeId}`,
       !!config.build.sourcemap || transformed.map != null,
     )
-    if (generation === vizeStyleGeneration(filename)) {
-      vizeStyleCache.set(filename, result.styles)
-    }
     if (transformed.map != null && result.map == null) {
       warnUnchainableMap(context, 'Vize did not return an SFC map')
     }
@@ -90,6 +137,7 @@ export function vuePlugin(
         (isDev ? vueHmrCode(scopeId, result.component, 'reload') : ''),
       map: result.map == null ? undefined : composeSourceMapChain([result.map, transformed.map], context),
       dependencies: result.dependencies,
+      styles: result.styles,
     }
   }
 
@@ -116,58 +164,25 @@ export function vuePlugin(
       const [, filePath, indexStr] = match
       const index = parseInt(indexStr ?? '0', 10)
       if (vize) {
-        // A null-byte plugin ID cannot refer to a file on disk.
-        if (filePath.startsWith('\0')) return vizeStyleCache.get(filePath)?.[index] ?? null
-        for (;;) {
-          let sourcePath = filePath
-          if (isDev) {
-            const realPath = await realpath(filePath).catch((error) => {
-              if (error.code === 'ENOENT') return null
-              throw error
-            })
-            if (realPath == null) {
-              // The dev server registers plugin-loaded virtual parents without a file.
-              const parent = this.environment?.moduleGraph.getModuleById(filePath)
-              if (parent?.file === null && parent.transformResult != null) {
-                return vizeStyleCache.get(filePath)?.[index] ?? null
-              }
-              return null
-            }
-            if (!isAllowedDevModulePath(realPath, await realpath(config.root))) {
-              // Returning null would let the server fall back to reading the parent.
-              throw new Error('[nasti:vue] Style request is outside the allowed filesystem paths')
-            }
-            sourcePath = realPath
-          }
-
-          const cached = vizeStyleCache.get(filePath)
-          if (cached) return cached[index] ?? null
-
-          // A style URL can be requested before its parent, notably after cache invalidation.
-          const generation = vizeStyleGeneration(filePath)
+        const styles = await loadStyleData(filePath, this.environment, vizeStyleCache, async (sourcePath, isCurrent) => {
           const source = await readFile(sourcePath, 'utf8').catch((error) => {
             if (error.code === 'ENOENT') return null
             throw error
           })
-          if (generation !== vizeStyleGeneration(filePath)) continue
-          if (source == null) return null
-          await compileVize(vize, source, filePath, generation)
-          if (generation === vizeStyleGeneration(filePath)) {
-            return vizeStyleCache.get(filePath)?.[index] ?? null
-          }
-          // HMR overtook the compile. Use the new cache or retry with current source.
-        }
+          if (source == null || !isCurrent()) return null
+          return (await compileVize(vize, source, filePath)).styles
+        })
+        return styles?.[index] ?? null
       }
 
-      const sfc = await loadVueCompiler()
-      if (!sfc) return null
-
-      let cached = descriptorCache.get(filePath)
-      if (!cached) {
+      const compilerPromise = loadVueCompiler()
+      const cached = await loadStyleData(filePath, this.environment, descriptorCache, async (sourcePath, isCurrent) => {
+        const sfc = await compilerPromise
+        if (!sfc || !isCurrent()) return null
         // 直接请求子模块（如 dev 冷启动 / 缓存失效）时按需重新解析父 SFC
         try {
-          const fs = await import('node:fs')
-          const rawSource = fs.readFileSync(filePath, 'utf-8')
+          const rawSource = await readFile(sourcePath, 'utf8')
+          if (!isCurrent()) return null
           const transformedSfc = await applySourceTransform(
             vueOptions.transformSfc,
             rawSource,
@@ -179,16 +194,18 @@ export function vuePlugin(
             sourceMap: true,
           })
           if (parsed.errors.length) return null
-          cached = {
+          return {
             descriptor: parsed.descriptor,
             sourceMap: transformedSfc.map,
           }
-          descriptorCache.set(filePath, cached)
         } catch {
           return null
         }
-      }
+      })
+      if (!cached) return null
 
+      const sfc = await compilerPromise
+      if (!sfc) return null
       const { descriptor, sourceMap: sfcSourceMap } = cached
       const style = descriptor.styles[index]
       if (!style) return null
@@ -234,8 +251,11 @@ export function vuePlugin(
       // 虚拟 style 子块由 load 钩子产出，后续交给 CSS 插件。
       if (!VUE_FILE_RE.test(id) || VUE_QUERY_RE.test(id)) return null
 
+      const isCurrentGeneration = trackSfcGeneration(id)
+      const canCache = () => isCurrentGeneration() && isCurrentTransform(this)
       if (vize) {
-        const { dependencies, ...result } = await compileVize(vize, code, id)
+        const { styles, dependencies, ...result } = await compileVize(vize, code, id)
+        if (canCache()) vizeStyleCache.set(id, styles)
         for (const dependency of dependencies ?? []) this.addWatchFile(dependency)
         return result
       }
@@ -267,10 +287,12 @@ export function vuePlugin(
         return null
       }
 
-      descriptorCache.set(id, {
-        descriptor,
-        sourceMap: transformedSfc.map,
-      })
+      if (canCache()) {
+        descriptorCache.set(id, {
+          descriptor,
+          sourceMap: transformedSfc.map,
+        })
+      }
       const scopeId = hashId(id)
       const wantsSourceMap =
         !!config.build.sourcemap || transformedSfc.map != null
@@ -483,11 +505,9 @@ export function vuePlugin(
           mod.isSelfAccepting = true
         }
         // 清除缓存
+        sfcGenerations.set(file, sfcGeneration(file) + 1)
         descriptorCache.delete(file)
-        if (vize) {
-          vizeStyleGenerations.set(file, vizeStyleGeneration(file) + 1)
-          vizeStyleCache.delete(file)
-        }
+        vizeStyleCache.delete(file)
       }
       return modules
     },
