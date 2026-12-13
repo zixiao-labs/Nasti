@@ -24,6 +24,12 @@ const color: string = 'red'
 `
 const styleQuery = '/App.vue?vue&type=style&index=0&lang.css'
 
+function tempDir(t) {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'nasti-vize-')))
+  t.after(() => fs.rmSync(dir, { force: true, recursive: true }))
+  return dir
+}
+
 function fixture(t, withVize = vizeSupported) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'nasti-vize-')))
   const servers = []
@@ -108,11 +114,139 @@ test('Vize compiles TS, binds the default export, chains maps and serves cold sc
   assert.match((await server.transformEnvironmentRequest('other', '/App.vue')).code, /__VUE_HMR_RUNTIME__\.rerender/)
 })
 
-test('Vize production bundles template-only and Options API SFCs and extracts scoped CSS', {
+test('Vize keeps the new styles when an older transform finishes after HMR', {
+  skip: !vizeSupported,
+  timeout: 5000,
+}, async (t) => {
+  const f = fixture(t)
+  const entered = Promise.withResolvers()
+  const resume = Promise.withResolvers()
+  const updated = Promise.withResolvers()
+  let transforms = 0
+  t.after(resume.resolve)
+  const server = await f.serve({
+    plugins: [{ name: 'observe-hmr', handleHotUpdateApp: updated.resolve }],
+    environments: { client: { vue: {
+      ...vize,
+      async transformSfc(source) {
+        transforms++
+        if (source === appSource) {
+          entered.resolve()
+          await resume.promise
+        }
+        return source
+      },
+    } } },
+  })
+  await server.watcher.unwatch(f.config.root)
+  const stale = server.transformRequest('/App.vue')
+  try {
+    await Promise.race([entered.promise, stale])
+    f.write('App.vue', appSource.replace('v-bind(color)', 'blue'))
+    server.watcher.emit('change', path.join(f.config.root, 'App.vue'))
+    await updated.promise
+  } finally {
+    resume.resolve()
+  }
+  await stale
+  assert.match((await server.transformRequest(styleQuery)).code, /color:\s*blue/)
+  assert.equal(transforms, 2, 'the newer transform should still be cached')
+})
+
+test('Vize retries a cold style request invalidated before the newer transform finishes', {
+  skip: !vizeSupported,
+  timeout: 5000,
+}, async (t) => {
+  const f = fixture(t)
+  const oldStarted = Promise.withResolvers()
+  const newStarted = Promise.withResolvers()
+  const releaseOld = Promise.withResolvers()
+  const releaseNew = Promise.withResolvers()
+  const updated = Promise.withResolvers()
+  let firstNewTransform = true
+  t.after(() => {
+    releaseOld.resolve()
+    releaseNew.resolve()
+  })
+  const server = await f.serve({
+    plugins: [{ name: 'observe-hmr', handleHotUpdateApp: updated.resolve }],
+    environments: { client: { vue: {
+      ...vize,
+      async transformSfc(source) {
+        if (source === appSource) {
+          oldStarted.resolve()
+          await releaseOld.promise
+        } else if (firstNewTransform) {
+          firstNewTransform = false
+          newStarted.resolve()
+          await releaseNew.promise
+        }
+        return source
+      },
+    } } },
+  })
+  server.watcher.unwatch(f.config.root)
+  const pendingStyle = server.transformRequest(styleQuery)
+  await Promise.race([oldStarted.promise, pendingStyle])
+  f.write('App.vue', appSource.replace('v-bind(color)', 'blue'))
+  server.watcher.emit('change', path.join(f.config.root, 'App.vue'))
+  await newStarted.promise
+  releaseOld.resolve()
+  assert.match((await pendingStyle)?.code, /color:\s*blue/)
+  releaseNew.resolve()
+  await updated.promise
+})
+
+test('Vize dev style loader checks the real parent path even with cached CSS', {
+  skip: !vizeSupported,
+}, async (t) => {
+  const external = tempDir(t)
+  fs.writeFileSync(path.join(external, 'App.vue'), appSource)
+  const f = fixture(t)
+  const server = await f.serve()
+  const link = path.join(f.config.root, 'external')
+  fs.symlinkSync(external, link, 'junction')
+  const parent = path.join(link, 'App.vue')
+  const styleId = `${parent}?${styleQuery.split('?')[1]}`
+  const { pluginContainer } = server.environments.client
+  const denied = /Style request is outside the allowed filesystem paths/
+  await assert.rejects(pluginContainer.load(styleId), denied)
+  // Populate the cache from in-memory source without using the style loader.
+  await pluginContainer.transform(appSource, parent)
+  await assert.rejects(pluginContainer.load(styleId), denied)
+})
+
+test('Vize dev styles can load from a plugin-backed virtual SFC', {
   skip: !vizeSupported,
 }, async (t) => {
   const f = fixture(t)
-  f.write('Only.vue', '<template><h2 class="only">template-only</h2></template><style scoped>.only{color:blue}</style>')
+  const virtualId = `/${path.basename(f.config.root)}/Virtual.vue`
+  const server = await f.serve({
+    plugins: [{
+      name: 'virtual-sfc',
+      resolveId(id) {
+        if (id === 'virtual:app') return virtualId
+      },
+      load(id) {
+        if (id === virtualId) return appSource
+      },
+    }],
+  })
+  const parent = await server.transformRequest('/@modules/virtual:app')
+  const styleRequest = parent.code.match(/import "([^"]+\?vue&type=style[^"]+)"/)?.[1]
+  assert.ok(styleRequest)
+  const style = await server.transformRequest(styleRequest)
+  assert.match(style?.code ?? '', /var\(--[\da-f]+-color\)/)
+})
+
+test('Vize production bundles template-only and Options API SFCs and extracts scoped CSS', {
+  skip: !vizeSupported,
+}, async (t) => {
+  const external = tempDir(t)
+  const f = fixture(t)
+  const onlyPath = path.join(external, 'Only.vue')
+  const onlyImport = path.relative(f.config.root, onlyPath).split(path.sep).join('/')
+  fs.writeFileSync(onlyPath, '<template><h2 class="only">template-only</h2></template><style scoped>.only{color:blue}</style>')
   f.write('Options.vue', `
     <script>export default { data() { return { message: 'options-api' } } }</script>
     <template><h3>{{ message }}</h3></template>
@@ -120,7 +254,7 @@ test('Vize production bundles template-only and Options API SFCs and extracts sc
   f.write('main.js', `
     import { createApp, h } from 'vue'
     import App from './App.vue'
-    import Only from './Only.vue'
+    import Only from ${JSON.stringify(onlyImport)}
     import Options from './Options.vue'
     createApp({render: () => [h(App), h(Only), h(Options)]}).mount('#app')
   `)

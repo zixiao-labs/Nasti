@@ -502,6 +502,8 @@ export async function transformRequest(
     const mod = await moduleGraph.ensureEntryFromUrl(url)
     const transformVersion = mod.invalidationVersion
     const queryFile = resolveUrlToFile(cleanReqUrl, config.root)
+    // A file change must invalidate an in-flight query load, not just a cached result.
+    if (queryFile) moduleGraph.registerModule(mod, queryFile)
     let queryId = url
     let loaded = await pluginContainer.load(queryId)
     if (loaded == null && queryFile) {
@@ -525,9 +527,8 @@ export async function transformRequest(
         const css = ctx.environment?.getCssModule(queryId)
         if (css) ctx.environment?.setCssModule({ ...css, id: url })
       }
-      // file 关联磁盘上的父文件：父文件变更时子模块一并失效
-      const parentFile = resolveUrlToFile(cleanReqUrl, config.root) ?? cleanReqUrl
-      moduleGraph.registerModule(mod, parentFile)
+      const parentFile = queryFile ?? cleanReqUrl
+      if (!queryFile) moduleGraph.registerModule(mod, parentFile)
       const hotInfo = rewriteHotAcceptDeps(code, config, parentFile)
       code = injectImportMetaHot(hotInfo.code, url)
       code = replaceEnvInCode(code, ctx.envDefine ?? buildEnvDefine(
