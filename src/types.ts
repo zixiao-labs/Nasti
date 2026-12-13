@@ -167,7 +167,7 @@ export interface EnvironmentOptions {
   /** per-env 构建覆盖（未设置的字段回退 top-level build） */
   build?: BuildConfig
   /**
-   * Vue SFC 编译扩展点。每个环境可独立设置 compiler-sfc 选项与源码变换，
+   * Vue SFC 编译扩展点。每个环境可独立选择编译器、编译选项与源码变换，
    * 同一个 SFC 的虚拟模块 id / scope id 不包含环境名，因而在多图之间保持稳定。
    */
   vue?: VueEnvironmentOptions
@@ -192,8 +192,14 @@ export type VueSfcSourceTransform = (
   | { code: string; map?: unknown }
   | Promise<string | { code: string; map?: unknown }>
 
-/** 直接透传给 `@vue/compiler-sfc` 对应阶段的 per-environment 选项。 */
 export interface VueEnvironmentOptions {
+  /**
+   * `vue`（默认）使用 `@vue/compiler-sfc`；`vize`（Beta）使用当前项目的
+   * `@vizejs/native`，仅支持 client 环境中的 VDOM SFC。
+   * @experimental
+   */
+  compiler?: 'vue' | 'vize'
+  /** 下列编译选项仅适用于 `@vue/compiler-sfc`，直接透传给对应阶段。 */
   parse?: SFCParseOptions
   script?: Partial<SFCScriptCompileOptions>
   template?: Partial<SFCTemplateCompileOptions>
