@@ -133,6 +133,27 @@ npm install --save-dev --save-exact @vue/compiler-sfc@3.6.0-rc.18</pre></div>
       请勿在 SSR 或对稳定性有强要求的生产路径中依赖该模式。
     </div>
 
+    <h2>Vize 编译器（Beta）</h2>
+    <p>
+      <a href="https://vizejs.dev/zh-CN/index.html">Vize</a> 是可选的 Rust SFC 编译器，不替换 Vue 运行时。
+      需要 Node.js 22.12 或更高版本。在应用目录安装原生包，按环境启用：
+    </p>
+    <div class="code-block"><pre>npm install -D --save-exact @vizejs/native@0.878.0</pre></div>
+    <div class="code-block"><pre>export default defineConfig({
+  framework: 'vue',
+  environments: {
+    client: { vue: { compiler: 'vize' } },
+  },
+})</pre></div>
+    <p>
+      Beta 支持客户端 VDOM SFC、JS/TS、普通与 scoped CSS、<code>transformSfc</code> 和 JS sourcemap。
+      热更新会重新挂载组件并重置局部状态，但不会刷新页面。
+      尚不支持 SSR、Vapor、CSS sourcemap、预处理器、CSS Modules、外部 <code>src</code> 块、自定义块，
+      或 <code>compiler-sfc</code> 专用选项及 <code>transformTemplate</code> / <code>transformStyle</code>。
+      模板中的静态资源 URL 不会转换为导入，需要时请在脚本中显式导入。
+      移除 <code>compiler</code> 或设置为 <code>'vue'</code> 即可恢复默认编译器。
+    </p>
+
     <h2>示例</h2>
 
     <h3>入口文件</h3>

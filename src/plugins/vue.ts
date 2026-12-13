@@ -1,7 +1,9 @@
 // 内置 Vue 插件 - SFC 编译 + Vue HMR（含 Vue 3.6 Vapor Mode 测试版）
 import crypto from 'node:crypto'
+import { readFile, realpath } from 'node:fs/promises'
 import type {
   NastiPlugin,
+  PluginContext,
   ResolvedConfig,
   VueEnvironmentOptions,
   VueSfcSourceTransform,
@@ -13,8 +15,11 @@ import {
   SourceNode,
   type RawSourceMap,
 } from 'source-map-js'
+import { isCurrentTransform } from '../core/plugin-container.js'
 import { transformCode } from '../core/transformer.js'
 import { createDebugger } from '../core/debug.js'
+import { isAllowedDevModulePath } from '../server/fs-allow.js'
+import { createVizeCompiler } from './vue-vize.js'
 
 const VUE_FILE_RE = /\.vue$/
 // 同时接受 2.0 的 `&lang.css`（Vite 约定，id 以 .css 结尾可被 css 插件接管）
@@ -56,6 +61,85 @@ export function vuePlugin(
     { descriptor: any; sourceMap?: unknown }
   >()
   const vueOptions = config.environments[environmentName]?.vue ?? {}
+  const vize = vueOptions.compiler === 'vize'
+    ? createVizeCompiler(config, environmentName, vueOptions)
+    : undefined
+  const vizeStyleCache = new Map<string, string[]>()
+  const sfcGenerations = new Map<string, number>()
+  const sfcGeneration = (filename: string) => sfcGenerations.get(filename) ?? 0
+  const trackSfcGeneration = (filename: string) => {
+    const generation = sfcGeneration(filename)
+    return () => generation === sfcGeneration(filename)
+  }
+
+  async function resolveStyleParent(
+    filename: string,
+    environment: PluginContext['environment'],
+  ): Promise<{ sourcePath: string | null } | null> {
+    // Virtual parents have no disk source; they can only supply cached styles.
+    if (filename.startsWith('\0')) return { sourcePath: null }
+    if (!isDev) return { sourcePath: filename }
+
+    const sourcePath = await realpath(filename).catch((error) => {
+      if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null
+      throw error
+    })
+    if (sourcePath == null) {
+      const parent = environment?.moduleGraph.getModuleById(filename)
+      return parent?.file === null && parent.transformResult != null ? { sourcePath: null } : null
+    }
+    if (!isAllowedDevModulePath(sourcePath, await realpath(config.root))) {
+      // Returning null would let the server fall back to reading the parent.
+      throw new Error('[nasti:vue] Style request is outside the allowed filesystem paths')
+    }
+    return { sourcePath }
+  }
+
+  async function loadStyleData<T>(
+    filename: string,
+    environment: PluginContext['environment'],
+    cache: Map<string, T>,
+    load: (sourcePath: string, isCurrent: () => boolean) => Promise<T | null>,
+  ): Promise<T | null> {
+    for (;;) {
+      const parent = await resolveStyleParent(filename, environment)
+      if (parent == null) return null
+      const cached = cache.get(filename)
+      if (cached !== undefined) return cached
+      if (parent.sourcePath == null) return null
+
+      // A cold style request can be invalidated during its read or transform.
+      const isCurrent = trackSfcGeneration(filename)
+      const result = await load(parent.sourcePath, isCurrent)
+      if (!isCurrent()) continue
+      if (result != null) cache.set(filename, result)
+      return result
+    }
+  }
+
+  async function compileVize(
+    compile: NonNullable<typeof vize>,
+    source: string,
+    filename: string,
+  ) {
+    const context = { filename, environmentName, type: 'sfc' } as const
+    const transformed = await applySourceTransform(vueOptions.transformSfc, source, context)
+    const scopeId = hashId(filename)
+    const result = compile(
+      transformed.code, filename, `data-v-${scopeId}`,
+      !!config.build.sourcemap || transformed.map != null,
+    )
+    if (transformed.map != null && result.map == null) {
+      warnUnchainableMap(context, 'Vize did not return an SFC map')
+    }
+    return {
+      code: result.code + styleImports(filename, result.styles.length) +
+        (isDev ? vueHmrCode(scopeId, result.component, 'reload') : ''),
+      map: result.map == null ? undefined : composeSourceMapChain([result.map, transformed.map], context),
+      dependencies: result.dependencies,
+      styles: result.styles,
+    }
+  }
 
   return {
     name: 'nasti:vue',
@@ -77,16 +161,28 @@ export function vuePlugin(
       const match = id.match(/(.+\.vue)\?vue&type=style(?:&index=(\d+))?/)
       if (!match) return null
 
-      const sfc = await loadVueCompiler()
-      if (!sfc) return null
-
       const [, filePath, indexStr] = match
-      let cached = descriptorCache.get(filePath)
-      if (!cached) {
+      const index = parseInt(indexStr ?? '0', 10)
+      if (vize) {
+        const styles = await loadStyleData(filePath, this.environment, vizeStyleCache, async (sourcePath, isCurrent) => {
+          const source = await readFile(sourcePath, 'utf8').catch((error) => {
+            if (error.code === 'ENOENT') return null
+            throw error
+          })
+          if (source == null || !isCurrent()) return null
+          return (await compileVize(vize, source, filePath)).styles
+        })
+        return styles?.[index] ?? null
+      }
+
+      const compilerPromise = loadVueCompiler()
+      const cached = await loadStyleData(filePath, this.environment, descriptorCache, async (sourcePath, isCurrent) => {
+        const sfc = await compilerPromise
+        if (!sfc || !isCurrent()) return null
         // 直接请求子模块（如 dev 冷启动 / 缓存失效）时按需重新解析父 SFC
         try {
-          const fs = await import('node:fs')
-          const rawSource = fs.readFileSync(filePath, 'utf-8')
+          const rawSource = await readFile(sourcePath, 'utf8')
+          if (!isCurrent()) return null
           const transformedSfc = await applySourceTransform(
             vueOptions.transformSfc,
             rawSource,
@@ -98,18 +194,19 @@ export function vuePlugin(
             sourceMap: true,
           })
           if (parsed.errors.length) return null
-          cached = {
+          return {
             descriptor: parsed.descriptor,
             sourceMap: transformedSfc.map,
           }
-          descriptorCache.set(filePath, cached)
         } catch {
           return null
         }
-      }
+      })
+      if (!cached) return null
 
+      const sfc = await compilerPromise
+      if (!sfc) return null
       const { descriptor, sourceMap: sfcSourceMap } = cached
-      const index = parseInt(indexStr ?? '0', 10)
       const style = descriptor.styles[index]
       if (!style) return null
 
@@ -151,18 +248,21 @@ export function vuePlugin(
     },
 
     async transform(code, id) {
-      // 处理 .vue 文件
-      if (!VUE_FILE_RE.test(id) && !VUE_QUERY_RE.test(id)) return null
+      // 虚拟 style 子块由 load 钩子产出，后续交给 CSS 插件。
+      if (!VUE_FILE_RE.test(id) || VUE_QUERY_RE.test(id)) return null
+
+      const isCurrentGeneration = trackSfcGeneration(id)
+      const canCache = () => isCurrentGeneration() && isCurrentTransform(this)
+      if (vize) {
+        const { styles, dependencies, ...result } = await compileVize(vize, code, id)
+        if (canCache()) vizeStyleCache.set(id, styles)
+        for (const dependency of dependencies ?? []) this.addWatchFile(dependency)
+        return result
+      }
 
       const sfc = await loadVueCompiler()
       if (!sfc) {
         console.warn('[nasti:vue] @vue/compiler-sfc not found. Install it: npm install @vue/compiler-sfc')
-        return null
-      }
-
-      // 处理虚拟模块请求（子块）。style 子块的内容由上方 load 钩子产出 CSS，
-      // 后续交给 css 插件（dev 注入 / build 抽取），这里不再拦截。
-      if (VUE_QUERY_RE.test(id)) {
         return null
       }
 
@@ -187,10 +287,12 @@ export function vuePlugin(
         return null
       }
 
-      descriptorCache.set(id, {
-        descriptor,
-        sourceMap: transformedSfc.map,
-      })
+      if (canCache()) {
+        descriptorCache.set(id, {
+          descriptor,
+          sourceMap: transformedSfc.map,
+        })
+      }
       const scopeId = hashId(id)
       const wantsSourceMap =
         !!config.build.sourcemap || transformedSfc.map != null
@@ -336,12 +438,7 @@ export function vuePlugin(
         }
       }
 
-      // style 导入（&lang.css 结尾 —— css 插件按 .css 后缀接管该虚拟模块）
-      if (descriptor.styles.length > 0) {
-        for (let i = 0; i < descriptor.styles.length; i++) {
-          append(`\nimport "${id}?vue&type=style&index=${i}&lang.css"\n`)
-        }
-      }
+      append(styleImports(id, descriptor.styles.length))
 
       // Vapor 测试版免责声明：必须放在所有 import 之后，避免破坏 ESM 语法
       if (vapor) {
@@ -358,21 +455,7 @@ export function vuePlugin(
 
       // HMR
       if (isDev) {
-        append(`
-__sfc__.__hmrId = ${JSON.stringify(scopeId)}
-if (typeof __VUE_HMR_RUNTIME__ !== 'undefined') {
-  __VUE_HMR_RUNTIME__.createRecord(__sfc__.__hmrId, __sfc__)
-}
-if (import.meta.hot) {
-  import.meta.hot.accept((mod) => {
-    if (!mod) return
-    const { default: updated } = mod
-    if (typeof __VUE_HMR_RUNTIME__ !== 'undefined') {
-      __VUE_HMR_RUNTIME__.rerender(updated.__hmrId, updated.render)
-    }
-  })
-}
-`)
+        append(vueHmrCode(scopeId, '__sfc__', 'rerender'))
       }
 
       append('\nexport default __sfc__\n')
@@ -422,11 +505,42 @@ if (import.meta.hot) {
           mod.isSelfAccepting = true
         }
         // 清除缓存
+        sfcGenerations.set(file, sfcGeneration(file) + 1)
         descriptorCache.delete(file)
+        vizeStyleCache.delete(file)
       }
       return modules
     },
   }
+}
+
+function styleImports(filename: string, count: number): string {
+  let code = ''
+  // &lang.css 结尾让 CSS 插件接管虚拟模块。
+  for (let i = 0; i < count; i++) {
+    code += `\nimport ${JSON.stringify(`${filename}?vue&type=style&index=${i}&lang.css`)}\n`
+  }
+  return code
+}
+
+function vueHmrCode(scopeId: string, component: string, update: 'reload' | 'rerender'): string {
+  // Vize can inline the render inside setup(), where rerender() cannot replace it.
+  const argument = update === 'reload' ? 'updated' : 'updated.render'
+  return `
+${component}.__hmrId = ${JSON.stringify(scopeId)}
+if (typeof __VUE_HMR_RUNTIME__ !== 'undefined') {
+  __VUE_HMR_RUNTIME__.createRecord(${component}.__hmrId, ${component})
+}
+if (import.meta.hot) {
+  import.meta.hot.accept((mod) => {
+    if (!mod) return
+    const { default: updated } = mod
+    if (typeof __VUE_HMR_RUNTIME__ !== 'undefined') {
+      __VUE_HMR_RUNTIME__.${update}(updated.__hmrId, ${argument})
+    }
+  })
+}
+`
 }
 
 /**
