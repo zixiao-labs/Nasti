@@ -16,6 +16,7 @@ import {
   type RawSourceMap,
 } from 'source-map-js'
 import { isCurrentTransform } from '../core/plugin-container.js'
+import { resolveProjectImport } from '../core/project-import.js'
 import { transformCode } from '../core/transformer.js'
 import { createDebugger } from '../core/debug.js'
 import { isAllowedDevModulePath } from '../server/fs-allow.js'
@@ -66,6 +67,7 @@ export function vuePlugin(
     : undefined
   const vizeStyleCache = new Map<string, string[]>()
   const sfcGenerations = new Map<string, number>()
+  let vaporVersionCheck: Promise<void> | undefined
   const sfcGeneration = (filename: string) => sfcGenerations.get(filename) ?? 0
   const trackSfcGeneration = (filename: string) => {
     const generation = sfcGeneration(filename)
@@ -297,6 +299,9 @@ export function vuePlugin(
       const wantsSourceMap =
         !!config.build.sourcemap || transformedSfc.map != null
       const vapor = resolveVaporMode(descriptor, vueOptions, sfc, config)
+      if (vapor && sfc.version) {
+        await (vaporVersionCheck ??= warnOnVaporVersionMismatch(config, sfc.version))
+      }
 
       // 编译 script
       let scriptCode = ''
@@ -570,6 +575,27 @@ function resolveVaporMode(
 
   config.logger.warnOnce(VAPOR_BETA_WARNING, { stream: 'stdout' })
   return true
+}
+
+async function warnOnVaporVersionMismatch(config: ResolvedConfig, compilerVersion: string): Promise<void> {
+  // A configured alias can point to a runtime other than the installed Vue package.
+  if (config.resolve.alias.vue) return
+
+  let runtimeVersion: unknown
+  try {
+    const manifest = new URL(resolveProjectImport(config.root, 'vue/package.json'))
+    runtimeVersion = JSON.parse(await readFile(manifest, 'utf8')).version
+  } catch {
+    // The runtime version is not always discoverable; this diagnostic is advisory.
+    return
+  }
+
+  if (typeof runtimeVersion !== 'string' || runtimeVersion === compilerVersion) return
+  config.logger.warnOnce(
+    `[nasti:vue] Vapor Mode found vue@${runtimeVersion} in the application, ` +
+      `but Nasti uses @vue/compiler-sfc@${compilerVersion}. ` +
+      `Pin the application's Vue runtime to ${compilerVersion} to match the compiler.`,
+  )
 }
 
 /**

@@ -632,7 +632,8 @@ export default defineConfig({
 
 > Vapor is currently a beta feature in Vue and may contain bugs; the current beta version is v3.6.0-rc.19.
 
-终端提示遵循 `logLevel`。Vapor Mode **不适合 SSR**，仅建议用于试验或局部性能热点。
+终端提示遵循 `logLevel`。如果检测到应用安装的 `vue` 与 Nasti 使用的 `@vue/compiler-sfc` 版本不同，终端会另外告警，提示将 Vue 运行时锁定到编译器的版本；普通 Vue SFC 不受影响。
+Vapor Mode **不适合 SSR**，仅建议用于试验或局部性能热点。
 
 ### Vize 编译器（Beta）
 

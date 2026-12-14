@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- Update Vue and `@vue/compiler-sfc` together to `3.6.0-rc.19` for Vapor Mode.
+- Update Vue and `@vue/compiler-sfc` together to `3.6.0-rc.19` for Vapor Mode,
+  and warn if a Vapor app's installed Vue runtime differs from the compiler.
 - Request a Context7 documentation refresh after a successful npm publish.
 
 ## 3.2.0
