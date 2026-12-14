@@ -69,9 +69,9 @@
     <p>Vue 的 SFC 编译器作为可选依赖，需要手动安装：</p>
     <div class="code-block"><pre>npm install vue
 npm install -D @vue/compiler-sfc</pre></div>
-    <p>Vapor Mode（测试版）需要同版本的 <code>vue</code> 和 <code>@vue/compiler-sfc</code>。当前验证版本为 <code>3.6.0-rc.18</code>：</p>
-    <div class="code-block"><pre>npm install --save-exact vue@3.6.0-rc.18
-npm install --save-dev --save-exact @vue/compiler-sfc@3.6.0-rc.18</pre></div>
+    <p>Vapor Mode（测试版）需要同版本的 <code>vue</code> 和 <code>@vue/compiler-sfc</code>。当前验证版本为 <code>3.6.0-rc.19</code>：</p>
+    <div class="code-block"><pre>npm install --save-exact vue@3.6.0-rc.19
+npm install --save-dev --save-exact @vue/compiler-sfc@3.6.0-rc.19</pre></div>
 
     <h2>特性</h2>
     <ul>
@@ -129,9 +129,10 @@ npm install --save-dev --save-exact @vue/compiler-sfc@3.6.0-rc.18</pre></div>
     <div class="tip">
       <strong>测试版免责声明：</strong>
       启用 Vapor 时，终端 stdout 与浏览器控制台各打印一次（终端遵循 logLevel）：
-      <em>Vapor is currently a beta feature in Vue and may contain bugs; the current beta version is v3.6.0-rc.18.</em>
+      <em>Vapor is currently a beta feature in Vue and may contain bugs; the current beta version is v3.6.0-rc.19.</em>
       请勿在 SSR 或对稳定性有强要求的生产路径中依赖该模式。
     </div>
+    <p>如果检测到应用安装的 <code>vue</code> 与 Nasti 使用的 <code>@vue/compiler-sfc</code> 版本不同，终端会提示将 Vue 运行时锁定到编译器的版本；普通 Vue SFC 不受影响。</p>
 
     <h2>Vize 编译器（Beta）</h2>
     <p>

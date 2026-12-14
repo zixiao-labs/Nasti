@@ -5,10 +5,17 @@ import path from 'node:path'
 import test from 'node:test'
 import { spawnSync } from 'node:child_process'
 
+import { version as compilerVersion } from '@vue/compiler-sfc'
 import { createServer } from '../dist/index.js'
 
 const VAPOR_BETA_WARNING =
-  'Vapor is currently a beta feature in Vue and may contain bugs; the current beta version is v3.6.0-rc.18.'
+  `Vapor is currently a beta feature in Vue and may contain bugs; the current beta version is v${compilerVersion}.`
+
+const MISMATCHED_RUNTIME_VERSION = '3.6.0-rc.18'
+const VAPOR_VERSION_WARNING =
+  `[nasti:vue] Vapor Mode found vue@${MISMATCHED_RUNTIME_VERSION} in the application, ` +
+  `but Nasti uses @vue/compiler-sfc@${compilerVersion}. ` +
+  `Pin the application's Vue runtime to ${compilerVersion} to match the compiler.`
 
 function createFixture(t, prefix) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), prefix))
@@ -16,6 +23,12 @@ function createFixture(t, prefix) {
   fs.mkdirSync(path.join(root, 'src'))
   t.after(() => fs.rmSync(root, { recursive: true, force: true }))
   return root
+}
+
+function writeVueManifest(root, version) {
+  const vueDir = path.join(root, 'node_modules/vue')
+  fs.mkdirSync(vueDir, { recursive: true })
+  fs.writeFileSync(path.join(vueDir, 'package.json'), JSON.stringify({ name: 'vue', version }))
 }
 
 function createCapturingLogger() {
@@ -48,6 +61,7 @@ function createCapturingLogger() {
 
 test('Vue Vapor Mode compiles script setup vapor SFCs and emits beta warnings', async (t) => {
   const root = createFixture(t, 'nasti-vue-vapor-')
+  writeVueManifest(root, compilerVersion)
   fs.writeFileSync(
     path.join(root, 'index.html'),
     '<div id="app"></div><script type="module" src="/src/App.vue"></script>',
@@ -78,15 +92,12 @@ test('Vue Vapor Mode compiles script setup vapor SFCs and emits beta warnings', 
   assert.match(result.code, /__vapor:\s*true/)
   assert.match(result.code, /\/@modules\/vue|from ['"]vue['"]/)
   assert.match(result.code, /_template\(/)
-  assert.match(
-    result.code,
-    new RegExp(`console\\.warn\\(${JSON.stringify(VAPOR_BETA_WARNING)}\\)`),
-  )
+  assert.ok(result.code.includes(`console.warn(${JSON.stringify(VAPOR_BETA_WARNING)})`))
   assert.equal(warnings.filter((msg) => msg === VAPOR_BETA_WARNING).length, 1)
 
   // 同一会话再次转换不应重复终端警告
   await server.transformRequest('/src/App.vue?t=2')
-  assert.equal(warnings.filter((msg) => msg === VAPOR_BETA_WARNING).length, 1)
+  assert.deepEqual(warnings, [VAPOR_BETA_WARNING])
   assert.deepEqual(warningOptions, [{ stream: 'stdout' }])
 })
 
@@ -106,8 +117,9 @@ test('Vue Vapor beta notice is printed once on stdout, not stderr', (t) => {
   assert.ok(!result.stderr.includes(VAPOR_BETA_WARNING))
 })
 
-test('Vue Vapor Mode supports template-only vapor SFCs and features.vapor force', async (t) => {
+test('template-only and forced Vapor SFCs compile and report a runtime mismatch once', async (t) => {
   const root = createFixture(t, 'nasti-vue-vapor-force-')
+  writeVueManifest(root, MISMATCHED_RUNTIME_VERSION)
   fs.writeFileSync(
     path.join(root, 'index.html'),
     '<div id="app"></div><script type="module" src="/src/App.vue"></script>',
@@ -156,11 +168,34 @@ test('Vue Vapor Mode supports template-only vapor SFCs and features.vapor force'
   assert.match(forced.code, /__vapor:\s*true/)
   assert.match(forced.code, /console\.warn\(/)
 
-  assert.ok(warnings.includes(VAPOR_BETA_WARNING))
+  assert.deepEqual(warnings, [VAPOR_BETA_WARNING, VAPOR_VERSION_WARNING])
 })
 
-test('non-vapor Vue SFCs do not emit Vapor beta warnings', async (t) => {
+test('a Vue alias is not diagnosed using the installed Vue package version', async (t) => {
+  const root = createFixture(t, 'nasti-vue-vapor-alias-')
+  writeVueManifest(root, MISMATCHED_RUNTIME_VERSION)
+  fs.writeFileSync(path.join(root, 'src/App.vue'), '<template vapor><p>Beta</p></template>')
+  const vueAlias = path.join(root, 'src/vendor-vue.js')
+  fs.writeFileSync(vueAlias, 'export const version = ' + JSON.stringify(compilerVersion))
+
+  const { logger, warnings } = createCapturingLogger()
+  const server = await createServer({
+    root,
+    framework: 'vue',
+    logLevel: 'silent',
+    customLogger: logger,
+    resolve: { alias: { vue: vueAlias } },
+  })
+  t.after(() => server.close())
+
+  const result = await server.transformRequest('/src/App.vue')
+  assert.match(result?.code, /__vapor:\s*true/)
+  assert.deepEqual(warnings, [VAPOR_BETA_WARNING])
+})
+
+test('non-vapor Vue SFCs do not emit Vapor warnings even with different versions', async (t) => {
   const root = createFixture(t, 'nasti-vue-no-vapor-')
+  writeVueManifest(root, MISMATCHED_RUNTIME_VERSION)
   fs.writeFileSync(
     path.join(root, 'index.html'),
     '<div id="app"></div><script type="module" src="/src/App.vue"></script>',
@@ -190,5 +225,5 @@ test('non-vapor Vue SFCs do not emit Vapor beta warnings', async (t) => {
   assert.ok(result?.code)
   assert.doesNotMatch(result.code, /__vapor:\s*true/)
   assert.doesNotMatch(result.code, /console\.warn\(/)
-  assert.equal(warnings.includes(VAPOR_BETA_WARNING), false)
+  assert.deepEqual(warnings, [])
 })
