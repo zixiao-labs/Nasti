@@ -5,10 +5,11 @@ import path from 'node:path'
 import test from 'node:test'
 import { spawnSync } from 'node:child_process'
 
+import { version as compilerVersion } from '@vue/compiler-sfc'
 import { createServer } from '../dist/index.js'
 
 const VAPOR_BETA_WARNING =
-  'Vapor is currently a beta feature in Vue and may contain bugs; the current beta version is v3.6.0-rc.18.'
+  `Vapor is currently a beta feature in Vue and may contain bugs; the current beta version is v${compilerVersion}.`
 
 function createFixture(t, prefix) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), prefix))
@@ -78,10 +79,7 @@ test('Vue Vapor Mode compiles script setup vapor SFCs and emits beta warnings', 
   assert.match(result.code, /__vapor:\s*true/)
   assert.match(result.code, /\/@modules\/vue|from ['"]vue['"]/)
   assert.match(result.code, /_template\(/)
-  assert.match(
-    result.code,
-    new RegExp(`console\\.warn\\(${JSON.stringify(VAPOR_BETA_WARNING)}\\)`),
-  )
+  assert.ok(result.code.includes(`console.warn(${JSON.stringify(VAPOR_BETA_WARNING)})`))
   assert.equal(warnings.filter((msg) => msg === VAPOR_BETA_WARNING).length, 1)
 
   // 同一会话再次转换不应重复终端警告

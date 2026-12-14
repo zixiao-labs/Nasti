@@ -599,11 +599,11 @@ export default defineConfig({
 
 ### Vapor Mode（测试版，需 Vue / `@vue/compiler-sfc` ≥ 3.6）
 
-请安装同版本的 Vue 和编译器。当前验证版本为 `3.6.0-rc.18`（详见 [Vue 文档](./website/pages/vue.html)）：
+请安装同版本的 Vue 和编译器。当前验证版本为 `3.6.0-rc.19`（详见 [Vue 文档](./website/pages/vue.html)）：
 
 ```bash
-npm install --save-exact vue@3.6.0-rc.18
-npm install --save-dev --save-exact @vue/compiler-sfc@3.6.0-rc.18
+npm install --save-exact vue@3.6.0-rc.19
+npm install --save-dev --save-exact @vue/compiler-sfc@3.6.0-rc.19
 ```
 
 [Vapor Mode](https://github.com/vuejs/core/releases) 是 Vue 3.6 的 opt-in 编译模式，跳过 Virtual DOM，生成直接 DOM 操作。Nasti 支持单文件标记与环境级强制：
@@ -630,7 +630,7 @@ export default defineConfig({
 
 启用后，终端 stdout 与浏览器控制台各打印一次：
 
-> Vapor is currently a beta feature in Vue and may contain bugs; the current beta version is v3.6.0-rc.18.
+> Vapor is currently a beta feature in Vue and may contain bugs; the current beta version is v3.6.0-rc.19.
 
 终端提示遵循 `logLevel`。Vapor Mode **不适合 SSR**，仅建议用于试验或局部性能热点。
 
@@ -1065,6 +1065,12 @@ monaco.editor.create(document.getElementById('editor')!, {
 ```
 
 > 详细说明见 [Monaco Editor 指南](https://nasti.zixiaolabs.com/pages/monaco.html)。
+
+## 发布与 Context7
+
+通过 `v*` 标签或手动触发的 [npm 发布流程](./.github/workflows/publish.yml) 成功发布后，同一个发布作业会请求刷新 [Nasti 的 Context7 文档索引](https://context7.com/zixiao-labs/nasti)，无需再次审批。
+首次启用时，从 [Context7 Dashboard](https://context7.com/dashboard) 获取有权刷新该索引的 API 密钥，在 GitHub 仓库的 **Settings → Environments → npm-publish → Environment secrets** 中添加 `CONTEXT7_API_KEY`。
+未配置或刷新请求失败时，流程只会告警，不会把已成功的 npm 发布标记为失败。需要重试时可在 Context7 Dashboard 手动刷新，无需重新发布 npm 包。
 
 ## License
 

@@ -29,7 +29,7 @@ const debug = createDebugger('nasti:vue')
 
 /** Vapor Mode 测试版免责声明：终端与浏览器控制台共用同一文案 */
 export const VAPOR_BETA_WARNING =
-  'Vapor is currently a beta feature in Vue and may contain bugs; the current beta version is v3.6.0-rc.18.'
+  'Vapor is currently a beta feature in Vue and may contain bugs; the current beta version is v3.6.0-rc.19.'
 
 interface VueCompilerSfc {
   parse: (source: string, options?: any) => any

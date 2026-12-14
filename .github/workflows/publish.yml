@@ -68,3 +68,19 @@ jobs:
         # 注意：Trusted Publisher 使用 OIDC token 替代 NPM_TOKEN，
         # 两者是互斥的认证方式，不应同时使用。
         # --provenance 标志要求 id-token: write 权限，会在 npm 包页面显示来源验证信息。
+
+      - name: Refresh Context7 documentation
+        env:
+          CONTEXT7_API_KEY: ${{ secrets.CONTEXT7_API_KEY }}
+        run: |
+          if [ -z "$CONTEXT7_API_KEY" ]; then
+            echo '::warning::Set CONTEXT7_API_KEY in the npm-publish environment to enable documentation refresh.'
+            exit 0
+          fi
+
+          if ! curl --fail-with-body --silent --show-error --max-time 30 \
+            --header "Authorization: Bearer $CONTEXT7_API_KEY" \
+            --json '{"libraryName":"/zixiao-labs/nasti"}' \
+            https://context7.com/api/v1/refresh; then
+            echo '::warning::Context7 refresh failed after npm publish. Retry from the Context7 dashboard.'
+          fi
