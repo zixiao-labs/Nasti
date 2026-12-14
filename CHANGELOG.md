@@ -1,9 +1,11 @@
 # Changelog
 
-## Unreleased
+## 3.2.1
 
 - Update Vue and `@vue/compiler-sfc` together to `3.6.0-rc.19` for Vapor Mode,
-  and warn if a Vapor app's installed Vue runtime differs from the compiler.
+  and warn when a Vapor app's installed Vue runtime version differs from the
+  compiler. The check is skipped if `resolve.alias.vue` is configured or the
+  installed runtime version cannot be read.
 - Request a Context7 documentation refresh after a successful npm publish.
 
 ## 3.2.0
