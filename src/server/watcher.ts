@@ -14,6 +14,22 @@ type WatchOptions = ChokidarOptions & {
   ignored: (file: string, stats?: Stats) => boolean
 }
 
+let constrainedFileLimit: boolean | undefined
+
+function preferPolling(): boolean {
+  // On macOS each native file watch holds an fd. Choose the backend before
+  // scanning: even a small initial tree can grow past a constrained limit.
+  // Chokidar still honors an explicit CHOKIDAR_USEPOLLING override.
+  if (process.platform !== 'darwin' || process.env.CHOKIDAR_USEPOLLING !== undefined) return false
+  // Retain only the decision, not the diagnostic report, across server restarts.
+  if (constrainedFileLimit !== undefined) return constrainedFileLimit
+  const report = process.report?.getReport() as {
+    userLimits?: { open_files?: { soft?: number | string } }
+  } | undefined
+  constrainedFileLimit = Number(report?.userLimits?.open_files?.soft) <= 1024
+  return constrainedFileLimit
+}
+
 function isUnwatched(file: string, unwatched: Set<string>): boolean {
   const key = path.resolve(file)
   for (const target of unwatched) {
@@ -44,6 +60,7 @@ class DevWatcher extends FSWatcher {
     // on Windows; wait for Chokidar's own Number Stats before arming each file.
     // They match native events/rechecks and retain fractional mtime precision.
     super({
+      usePolling: preferPolling(),
       ...options,
       ignoreInitial: true,
       alwaysStat: true,
