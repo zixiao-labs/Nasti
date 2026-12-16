@@ -1,4 +1,4 @@
-// Filesystem allowlist helpers for the unbundled dev server.
+// Filesystem allowlist helpers for the dev server.
 //
 // pnpm (and yarn/npm) workspaces link packages into node_modules as symlinks
 // whose realpath sits *outside* the app root (e.g. apps/web → packages/ui).
@@ -8,11 +8,51 @@
 //   - chokidar watch targets (otherwise edits in packages/* never HMR)
 import fs from 'node:fs'
 import path from 'node:path'
+import type { Plugin } from 'rolldown'
 
 /** True when `abs` is a real file/dir strictly inside `root` (not root itself). */
 export function isUnderRoot(abs: string, root: string): boolean {
   const rel = path.relative(root, abs)
   return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel)
+}
+
+// Check both the requested name and the real target, including on case-insensitive
+// filesystems. Neither a package link nor a module graph edge overrides a denial.
+export function isSensitiveDevPath(file: string): boolean {
+  return /(?:^|[/\\])(?:\.git|\.env(?:\.[^/\\]*)?|\.npmrc|\.yarnrc(?:\.yml)?)(?:[/\\]|$)|\.(?:crt|pem|key|p12|pfx|cer|der)$/i.test(file)
+}
+
+/** Only hand canonical, authorized regular files to loaders. Missing files fail closed. */
+export function resolveDevFile(file: string, root: string): string | null {
+  // File IDs are later interpreted by plugins as filename[?query][#hash].
+  if (!path.isAbsolute(file) || /[?#\0]/.test(file) || isSensitiveDevPath(file)) return null
+  // Do not probe network/device paths or NTFS alternate streams from a URL.
+  if (process.platform === 'win32' && !/^[a-z]:[/\\][^:]*$/i.test(file)) return null
+  try {
+    const real = fs.realpathSync.native(file)
+    if (/[?#]/.test(real)) return null
+    return isAllowedDevModulePath(real, root) && fs.statSync(real).isFile() ? real : null
+  } catch {
+    return null
+  }
+}
+
+/** The entry check alone doesn't cover relative imports in a dependency or
+ * lazy chunk. Run before loaders, leaving non-file virtual IDs to their owners. */
+export function devFileAccessPlugin(root: string): Plugin {
+  return {
+    name: 'nasti:dev-file-access',
+    load: {
+      order: 'pre',
+      handler(id) {
+        const file = id.split(/[?#]/, 1)[0]
+        if (path.isAbsolute(file) && fs.existsSync(file) && !resolveDevFile(file, root)) {
+          throw new Error('[nasti] Dependency is outside the allowed filesystem paths')
+        }
+        return null
+      },
+    },
+  }
 }
 
 const NM = `${path.sep}node_modules${path.sep}`
@@ -143,7 +183,7 @@ export function clearLinkedPackageRootsCache(): void {
 }
 
 /**
- * Whether a realpath'd absolute file may be served via `/@modules/...?id=`.
+ * Whether a realpath'd absolute file may be served by the dev server.
  *
  * Allowed:
  *   1. under the project root (includes the app's own `node_modules`)
@@ -156,6 +196,7 @@ export function clearLinkedPackageRootsCache(): void {
  * unrelated directory (e.g. `/tmp/other/node_modules/x`) is rejected.
  */
 export function isAllowedDevModulePath(realId: string, projectRoot: string): boolean {
+  if (isSensitiveDevPath(realId)) return false
   if (realId === projectRoot || isUnderRoot(realId, projectRoot)) return true
   for (const pkgRoot of getLinkedPackageRoots(projectRoot, true)) {
     if (realId === pkgRoot || realId.startsWith(pkgRoot + path.sep)) return true

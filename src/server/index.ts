@@ -1,9 +1,10 @@
 // Dev Server 主逻辑
 import http from 'node:http'
+import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import connect from 'connect'
-import sirv from 'sirv'
+import { serveDevStatic } from './static.js'
 import { watchFiles } from './watcher.js'
 import pc from 'picocolors'
 import type {
@@ -110,6 +111,8 @@ export async function createServer(inlineConfig: NastiConfig = {}): Promise<DevS
     if (environment.consumer !== 'client' || environment.driver) continue
     const environmentConfig: ResolvedConfig = {
       ...configWithPlugins,
+      // Compare real file targets to the real root (e.g. /var → /private/var).
+      root: fs.realpathSync.native(config.root),
       resolve: environment.options.resolve,
       build: environment.options.build,
       plugins: environment.plugins,
@@ -429,7 +432,7 @@ export async function createServer(inlineConfig: NastiConfig = {}): Promise<DevS
 
     async listen(port?: number) {
       const finalPort = port ?? config.server.port
-      const host = config.server.host === true ? '0.0.0.0' : (config.server.host as string)
+      const host = config.server.host === true ? '0.0.0.0' : config.server.host || 'localhost'
 
       await startDevPipelines()
       await startEnvironmentDrivers()
@@ -448,6 +451,9 @@ export async function createServer(inlineConfig: NastiConfig = {}): Promise<DevS
             .flatMap((service) => service.networkUrls ?? [])
 
           logger.clearScreen('info')
+          if (host === '0.0.0.0' || host === '::') {
+            logger.warn('[nasti] Dev server listening on all interfaces. Only expose it to trusted networks.')
+          }
           const readyIn = Math.ceil(performance.now() - startTime)
           logger.info(
             `\n  ${pc.cyan(pc.bold('NASTI'))} ${pc.cyan(`v${__NASTI_VERSION__}`)}  ${pc.dim('ready in')} ${pc.bold(readyIn)} ${pc.dim('ms')}\n`,
@@ -587,9 +593,8 @@ export async function createServer(inlineConfig: NastiConfig = {}): Promise<DevS
   }
   // 外部环境驱动与插件 pre 中间件优先于 Nasti 的转换和静态文件服务。
   app.use(transformMiddleware(transformContexts.get('client')!))
-  const publicDir = path.resolve(config.root, 'public')
-  app.use(sirv(publicDir, { dev: true, etag: true }))
-  app.use(sirv(config.root, { dev: true, etag: true }))
+  app.use(serveDevStatic(config.root, true))
+  app.use(serveDevStatic(config.root))
 
   // 插件返回的函数会在内置中间件之后执行
   for (const run of postMiddlewares) run()

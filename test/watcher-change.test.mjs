@@ -72,6 +72,29 @@ async function fileEvent(server, event, file, mutate) {
 }
 
 for (const [format, api] of [['esm', esm], ['cjs', cjs]]) {
+  test(`${format}: polling detects preserved-mtime replacements without duplicate edits`,
+    { timeout: 15000 }, async (t) => {
+      const original = process.env.CHOKIDAR_USEPOLLING
+      process.env.CHOKIDAR_USEPOLLING = '1'
+      const { server, dep, mtimeSeconds } = await fixture(t, api).finally(() => {
+        if (original === undefined) delete process.env.CHOKIDAR_USEPOLLING
+        else process.env.CHOKIDAR_USEPOLLING = original
+      })
+      assert.equal((await server.ssrLoadModule('/entry.js')).value, 'before')
+      const events = []
+      server.watcher.on('change', file => {
+        if (file === dep) events.push(file)
+      })
+      const replacement = `${dep}.tmp`
+      await fs.writeFile(replacement, 'export const value = "second";')
+      await fs.utimes(replacement, mtimeSeconds, mtimeSeconds)
+      await fileEvent(server, 'change', dep, () => fs.rename(replacement, dep))
+      assert.equal((await server.ssrLoadModule('/entry.js')).value, 'second')
+      await fileEvent(server, 'change', dep, () => fs.writeFile(dep, 'export const value = "latest";'))
+      await delay(250)
+      assert.equal(events.length, 2)
+    })
+
   test(`${format}: real watcher preserves the last write in rapid SSR edit bursts`,
     { timeout: 20000 }, async (t) => {
       const { server, dep } = await fixture(t, api)

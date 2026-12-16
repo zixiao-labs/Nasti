@@ -14,6 +14,22 @@ type WatchOptions = ChokidarOptions & {
   ignored: (file: string, stats?: Stats) => boolean
 }
 
+let constrainedFileLimit: boolean | undefined
+
+function preferPolling(): boolean {
+  // On macOS each native file watch holds an fd. Choose the backend before
+  // scanning: even a small initial tree can grow past a constrained limit.
+  // Chokidar still honors an explicit CHOKIDAR_USEPOLLING override.
+  if (process.platform !== 'darwin' || process.env.CHOKIDAR_USEPOLLING !== undefined) return false
+  // Retain only the decision, not the diagnostic report, across server restarts.
+  if (constrainedFileLimit !== undefined) return constrainedFileLimit
+  const report = process.report?.getReport() as {
+    userLimits?: { open_files?: { soft?: number | string } }
+  } | undefined
+  constrainedFileLimit = Number(report?.userLimits?.open_files?.soft) <= 1024
+  return constrainedFileLimit
+}
+
 function isUnwatched(file: string, unwatched: Set<string>): boolean {
   const key = path.resolve(file)
   for (const target of unwatched) {
@@ -25,7 +41,7 @@ function isUnwatched(file: string, unwatched: Set<string>): boolean {
 /**
  * Chokidar 5 can discard the last native notification in its watch/change
  * throttle windows. In particular, a read's metadata notification can mask an
- * immediate write. Recheck only files signaled by the native backend, after the
+ * immediate write. Recheck only files signaled by the backend, after the
  * burst, and share metadata with normal events to avoid duplicate changes.
  */
 class DevWatcher extends FSWatcher {
@@ -44,6 +60,7 @@ class DevWatcher extends FSWatcher {
     // on Windows; wait for Chokidar's own Number Stats before arming each file.
     // They match native events/rechecks and retain fractional mtime precision.
     super({
+      usePolling: preferPolling(),
       ...options,
       ignoreInitial: true,
       alwaysStat: true,
@@ -61,8 +78,15 @@ class DevWatcher extends FSWatcher {
     this.unwatched = unwatched
     this.on('unlink', (file) => { this.files.delete(path.resolve(file)) })
     this.on('raw', (_event, name, details) => {
+      if (this.closed) return
+      // Polling reports the full path and { curr, prev }. Chokidar can skip
+      // same-size inode replacements when the mtime hasn't advanced.
+      if (this.options.usePolling) {
+        if (typeof name === 'string') this.schedule(path.resolve(name))
+        return
+      }
       const watchedPath = (details as { watchedPath?: unknown })?.watchedPath
-      if (this.closed || typeof watchedPath !== 'string') return
+      if (typeof watchedPath !== 'string') return
       // Native backends report either the file itself or its parent directory.
       const watched = path.resolve(watchedPath)
       this.schedule(watched)

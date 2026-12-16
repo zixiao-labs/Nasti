@@ -2,7 +2,7 @@
 import path from 'node:path'
 import fs from 'node:fs'
 import { createRequire, isBuiltin } from 'node:module'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { fileURLToPath } from 'node:url'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import pc from 'picocolors'
 import type { EnvironmentInstance, ResolvedConfig } from '../types.js'
@@ -12,22 +12,29 @@ import {
   transformCode,
   transformReactCode,
   shouldTransform,
-  getModuleType,
 } from '../core/transformer.js'
-import { readHtmlFile, processHtml } from '../plugins/html.js'
+import { processHtml } from '../plugins/html.js'
+import { readDevHtml } from './static.js'
 import {
   loadEnv,
   buildEnvDefine,
-  replaceEnvInCode,
   ssrDefineOverrides,
 } from '../core/env.js'
 import { removeTimestampQuery } from '../core/url.js'
 import { isAssetFile } from '../plugins/assets.js'
-import { isAllowedDevModulePath, isUnderRoot, findNearestPackageRoot } from './fs-allow.js'
+import {
+  devFileAccessPlugin,
+  findNearestPackageRoot,
+  isAllowedDevModulePath,
+  isSensitiveDevPath,
+  isUnderRoot,
+  resolveDevFile,
+} from './fs-allow.js'
 import { resolvePlugin } from '../plugins/resolve.js'
 import { resolveClientDependency, resolveClientDependencySync } from '../core/client-resolve.js'
 import { orderPlugins } from '../core/plugin-api.js'
 import { rolldownLogger } from '../core/rolldown-logger.js'
+import { injectCjsNamedExports, tryGenerateSubpathShim } from './dependency-exports.js'
 
 const __dirname_esm = path.dirname(fileURLToPath(import.meta.url))
 const __require = createRequire(import.meta.url)
@@ -269,6 +276,19 @@ export interface TransformMiddlewareContext {
   onPrune?: (paths: string[]) => void
 }
 
+// URLs and asset contents have already been serialized as JS strings. Never
+// turn their text back into syntax by substituting a define inside a literal.
+function replaceClientEnv(code: string, ctx: TransformMiddlewareContext): string {
+  if (!code.includes('import.meta.env.')) return code
+  const { config } = ctx
+  const define = ctx.envDefine ?? buildEnvDefine(
+    loadEnv(config.mode, config.root, config.envPrefix), config.mode, ssrDefineOverrides('client'),
+  )
+  const masked = maskStringsAndComments(code)
+  return code.replace(/\bimport\.meta\.env\.[\w$]+/g, (key, offset) =>
+    masked[offset] === 'i' ? define[key] ?? key : key)
+}
+
 /** 主转译中间件 - 处理模块请求 */
 export function transformMiddleware(ctx: TransformMiddlewareContext) {
   // 预加载环境变量，避免每次请求都重新读取 .env 文件
@@ -305,7 +325,7 @@ export function transformMiddleware(ctx: TransformMiddlewareContext) {
 
     // 处理 HTML 请求
     if (url === '/' || url.endsWith('.html')) {
-      const html = await readHtmlFile(
+      const html = await readDevHtml(
         ctx.config.root,
         ctx.config.environments.client?.html,
       )
@@ -362,14 +382,11 @@ export function transformMiddleware(ctx: TransformMiddlewareContext) {
       const file = resolveUrlToFile(url, ctx.config.root)
       if (file) {
         try {
-          const real = await fs.promises.realpath(file)
-          if (isAllowedDevModulePath(real, ctx.config.root)) {
-            const source = await fs.promises.readFile(real)
-            res.setHeader('Content-Type', 'text/plain; charset=utf-8')
-            res.setHeader('Cache-Control', 'no-cache')
-            res.end(source)
-            return
-          }
+          const source = await fs.promises.readFile(file)
+          res.setHeader('Content-Type', 'text/plain; charset=utf-8')
+          res.setHeader('Cache-Control', 'no-cache')
+          res.end(source)
+          return
         } catch {
           // A file can disappear between resolution and reading.
         }
@@ -392,7 +409,9 @@ export async function transformRequest(
 
   // HMR 的时间戳只用于绕过浏览器缓存，不能创建新的模块图节点或 hot context。
   url = removeTimestampQuery(url)
-  const cleanReqUrl = url.split('?')[0]
+  const cleanReqUrl = url.split(/[?#]/, 1)[0]
+  if (cleanReqUrl.includes('\0') || cleanReqUrl.split(/[/\\]/).includes('..') ||
+      isSensitiveDevPath(cleanReqUrl)) return null
 
   // 检查缓存
   const cached = moduleGraph.getModuleByUrl(url)
@@ -405,111 +424,72 @@ export async function transformRequest(
     return { code: getReactRefreshRuntimeEsm(true) }
   }
 
-  // `/@modules/<spec>?id=<abs>`：打包阶段已（相对 importer 真实目录）解析好的依赖文件。
-  // 直接按该绝对路径打成 ESM，跳过 `resolveNodeModule(root, ...)` —— pnpm 严格布局下
-  // 传递依赖不在顶层 node_modules，从 root 解析必然 404。`id` 由 externalSpecToModuleUrl /
-  // subpath shim 用 encodeURIComponent 写入，URLSearchParams.get 自动解码（含 pnpm 路径里的 `+`）。
-  if (cleanReqUrl.startsWith('/@modules/') && url.includes('?')) {
-    const idParam = new URLSearchParams(url.slice(url.indexOf('?') + 1)).get('id')
-    // 安全校验：`?id=` 本应只由我们自己写入（externalSpecToModuleUrl / subpath shim
-    // 解析到的依赖真实文件），但浏览器或恶意页面可向 dev server 伪造任意绝对路径。
-    // 解析真实路径后必须 (a) 是普通文件、(b) 落在 node_modules / 项目根 / 经
-    // node_modules symlink 可达的 workspace·file: 包内，否则拒绝 —— 防止借此把
-    // /etc/passwd、~/.ssh/* 等任意磁盘文件打成 ESM 读出去。
-    let realId: string | null = null
-    let realIdValid = false
-    try {
-      if (idParam) {
-        realId = fs.realpathSync(idParam)
-        // statSync 可能在 realpathSync 之后、检查之前因文件被删 / 权限变更而抛错（TOCTOU）。
-        // 与上面的 realpathSync 一样按「校验失败」处理：落到下面的解析分支，而非把
-        // 文件系统竞态变成 500（HTTP 路径）或向 server.transformRequest 调用方抛异常。
-        realIdValid =
-          fs.statSync(realId).isFile() && isAllowedDevModulePath(realId, config.root)
-        if (!realIdValid && fs.statSync(realId).isFile()) {
-          // A linked app can resolve a transitive package in a pnpm store outside
-          // its ancestors. Trust native package resolution from a known importer,
-          // not a forged ?id= path or an arbitrary node_modules-looking directory.
-          const spec = cleanReqUrl.slice('/@modules/'.length)
-          for (const importer of moduleGraph.getModuleByUrl(url)?.importers ?? []) {
-            if (importer.file &&
-                await resolveClientDependency(config.root, config.resolve, spec, importer.file) === realId) {
-              realIdValid = true
-              break
-            }
-          }
-        }
-      }
-    } catch {
-      realId = null
-      realIdValid = false
-    }
-    if (realId && realIdValid) {
-      const mod = await moduleGraph.ensureEntryFromUrl(url)
-      moduleGraph.registerModule(mod, realId)
-      const importedUrls = new Set<string>()
-      const code = rewriteImports(await bundlePackageAsEsm(realId, ctx), config, realId, importedUrls, moduleGraph)
-      await moduleGraph.updateModuleInfo(mod, importedUrls, new Set(), false)
-      const transformResult = { code }
-      mod.transformResult = transformResult
-      return transformResult
-    }
-  }
-
-  // 插件提供的虚拟模块。
-  //
-  // Vite 风格的插件（如 chen-the-dawnstreak 的 file-based routing、virtual SVG sprite 等）
-  // 用 `resolveId` 声称某个 bare specifier（例如 `virtual:chen-routes`），再用 `load` 提供模块源码。
-  // `rewriteImports` 已经把 bare specifier 改写成 `/@modules/<spec>`，所以这里是它们落到 dev server 上的入口。
-  //
-  // 之前 dev server 仅做 `resolveUrlToFile` 的磁盘查找 → 直接 404。这里在落盘查找之前先问插件，
-  // 如果有人接管这个 spec **并且** 解析后的 id 不是真实文件（`\0`-前缀或不存在），就走插件
-  // 的 load → transform 管道；real file 路径则交给原来的 `bundlePackageAsEsm` 分支处理。
-  //
-  // 没有任何插件认领的 spec 仍然回落到 `resolveNodeModule`，npm 包加载行为不变。
+  const rawQuery = url.includes('?') ? url.slice(url.indexOf('?') + 1) : ''
   if (cleanReqUrl.startsWith('/@modules/')) {
     const spec = cleanReqUrl.slice('/@modules/'.length)
-    const virtual = await loadVirtualModule(spec, ctx)
+    // Only bare package names and public plugin IDs, never paths or source text.
+    if (!/^[\w@~+-][\w@.~+:/-]*$/.test(spec) || /^(?:[a-z]|file|data|https?):/i.test(spec) ||
+        spec.split('/').some((part) => !part || part === '.')) return null
+    const ids = new URLSearchParams(rawQuery).getAll('id')
+    if (ids.length > 1) return null
+    const virtual = ids.length ? null : await loadVirtualModule(spec, ctx)
     if (virtual?.result) {
       const mod = await moduleGraph.ensureEntryFromUrl(url)
       moduleGraph.setModuleId(mod, virtual.id)
       mod.transformResult = virtual.result
       return virtual.result
     }
-    const entry = virtual?.id ?? await resolveClientDependency(config.root, config.resolve, spec)
-    if (entry) {
-      const mod = await moduleGraph.ensureEntryFromUrl(url)
-      moduleGraph.registerModule(mod, entry)
-      const importedUrls = new Set<string>()
-      const code = rewriteImports(await bundlePackageAsEsm(entry, ctx), config, entry, importedUrls, moduleGraph)
-      await moduleGraph.updateModuleInfo(mod, importedUrls, new Set(), false)
-      const transformResult = { code }
-      mod.transformResult = transformResult
-      return transformResult
+    const resolved = virtual?.id ?? await resolveClientDependency(config.root, config.resolve, spec)
+    let entry = resolved && resolveDevFile(resolved, config.root)
+    if (ids.length) {
+      // pnpm may select a different copy from a linked importer. An edge can
+      // disambiguate that copy, never grant permission to read a new path.
+      const requested = resolveDevFile(ids[0], config.root)
+      if (!requested) return null
+      if (requested !== entry) {
+        entry = null
+        for (const importer of cached?.importers ?? []) {
+          if (!importer.file || !resolveDevFile(importer.file, config.root)) continue
+          const dependency = await resolveClientDependency(config.root, config.resolve, spec, importer.file)
+          if (dependency && resolveDevFile(dependency, config.root) === requested) {
+            entry = requested
+            break
+          }
+        }
+      }
     }
-    // A failed native exports resolution must not fall back to a scanner
-    // that might choose a server or unexported entry.
-    return null
+    if (!entry) return null
+    const mod = await moduleGraph.ensureEntryFromUrl(url)
+    moduleGraph.registerModule(mod, entry)
+    const importedUrls = new Set<string>()
+    const code = rewriteImports(await bundlePackageAsEsm(entry, ctx), config, entry, importedUrls, moduleGraph)
+    await moduleGraph.updateModuleInfo(mod, importedUrls, new Set(), false)
+    const transformResult = { code }
+    mod.transformResult = transformResult
+    return transformResult
   }
 
-  // 带「语义 query」的模块请求（如 Vue style 子块
-  // `/abs/App.vue?vue&type=style&index=0&lang.css`）：先问插件的 load → transform
-  // 管道，**不要求磁盘上存在对应文件**（虚拟子模块）。默认的"读盘 + 剥 query"
-  // 路径会把子模块错当成父模块整体重新编译（1.x 的 Vue dev 样式因此从未生效）。
-  // `?t=`（HMR 时间戳）除外。
-  const rawQuery = url.includes('?') ? url.slice(url.indexOf('?') + 1) : ''
-  if (rawQuery && !/^t=\d+$/.test(rawQuery)) {
+  const filePath = resolveUrlToFile(cleanReqUrl, config.root)
+  if (rawQuery) {
+    // A browser URL such as /src/x?raw is not an absolute filesystem ID.
+    // Only a resolved file or a plugin-provided virtual parent can own a query.
+    const style = /\.(vue|svelte)$/.test(cleanReqUrl) && /^(vue|svelte)&type=style\b/.test(rawQuery)
+    const queryFile = filePath ?? (style ? resolveDevFile(cleanReqUrl, config.root) : null)
+    if (!queryFile) {
+      // Virtual SFCs may have cached styles but never grant a filesystem load.
+      const parent = moduleGraph.getModuleById(cleanReqUrl)
+      if (!style) return null
+      if (!parent?.transformResult || parent.file !== null || fs.existsSync(cleanReqUrl)) {
+        throw new Error('[nasti] Style request is outside the allowed filesystem paths')
+      }
+    }
+    if (rawQuery.includes('?')) return null
     const mod = await moduleGraph.ensureEntryFromUrl(url)
     const transformVersion = mod.invalidationVersion
-    const queryFile = resolveUrlToFile(cleanReqUrl, config.root)
     // A file change must invalidate an in-flight query load, not just a cached result.
     if (queryFile) moduleGraph.registerModule(mod, queryFile)
-    let queryId = url
-    let loaded = await pluginContainer.load(queryId)
-    if (loaded == null && queryFile) {
-      queryId = `${queryFile}?${rawQuery}`
-      loaded = await pluginContainer.load(queryId)
-    }
+    const queryId = `${queryFile ?? cleanReqUrl}?${rawQuery}`
+    const loaded = await pluginContainer.load(queryId)
     if (loaded != null) {
       let code = typeof loaded === 'string' ? loaded : loaded.code
       let map = typeof loaded === 'string' ? undefined : loaded.map
@@ -531,11 +511,7 @@ export async function transformRequest(
       if (!queryFile) moduleGraph.registerModule(mod, parentFile)
       const hotInfo = rewriteHotAcceptDeps(code, config, parentFile)
       code = injectImportMetaHot(hotInfo.code, url)
-      code = replaceEnvInCode(code, ctx.envDefine ?? buildEnvDefine(
-        loadEnv(config.mode, config.root, config.envPrefix),
-        config.mode,
-        ssrDefineOverrides(ctx.environment?.consumer ?? 'client'),
-      ))
+      code = replaceClientEnv(code, ctx)
       const importedUrls = new Set<string>()
       code = rewriteImports(code, config, parentFile, importedUrls, moduleGraph)
       const pruned = await moduleGraph.updateModuleInfo(
@@ -554,23 +530,12 @@ export async function transformRequest(
     }
   }
 
-  // 解析文件路径
-  const filePath = resolveUrlToFile(url, config.root)
-  if (!filePath || !fs.existsSync(filePath)) return null
+  if (!filePath) return null
 
   // 创建/获取模块节点
   const mod = await moduleGraph.ensureEntryFromUrl(url)
   moduleGraph.registerModule(mod, filePath)
   const transformVersion = mod.invalidationVersion
-
-  // node_modules 模块：用 rolldown 打成浏览器可用的 ESM
-  // 解决 CJS 包（如 react）无法在浏览器中作为 ESM 使用的问题
-  if (cleanReqUrl.startsWith('/@modules/')) {
-    const code = await bundlePackageAsEsm(filePath, ctx)
-    const transformResult = { code }
-    mod.transformResult = transformResult
-    return transformResult
-  }
 
   // 先允许 assets 等专用 loader 把真实文件转换为 JS；无插件接管再读源码。
   const loaded = await pluginContainer.load(filePath)
@@ -646,12 +611,7 @@ export async function transformRequest(
   }
 
   // 替换 import.meta.env.* 为实际值
-  const envDefine = ctx.envDefine ?? buildEnvDefine(
-    loadEnv(config.mode, config.root, config.envPrefix),
-    config.mode,
-    ssrDefineOverrides(ctx.environment?.consumer ?? 'client'),
-  )
-  code = replaceEnvInCode(code, envDefine)
+  code = replaceClientEnv(code, ctx)
 
   // 重写 import 规范并同步模块图。变更后重新转换 importer 时，会给失效依赖追加
   // 时间戳，使浏览器真正重新执行依赖，而不是复用旧的 ESM Module Record。
@@ -690,8 +650,14 @@ async function loadVirtualModule(
   const resolved = await pluginContainer.resolveId(spec)
   if (resolved == null) return null
   const resolvedId = typeof resolved === 'string' ? resolved : resolved.id
-  const looksVirtual = resolvedId.startsWith('\0') || !fs.existsSync(resolvedId)
-  if (!looksVirtual) return { id: resolvedId }
+  if (!resolvedId.startsWith('\0')) {
+    const file = resolvedId.split(/[?#]/, 1)[0]
+    if (fs.existsSync(file)) {
+      // Query-bearing file IDs must use the authorized query pipeline, not
+      // masquerade as virtual modules because the full ID is absent on disk.
+      return { id: resolvedId }
+    }
+  }
 
   const loadResult = await pluginContainer.load(resolvedId)
   if (loadResult == null) return null
@@ -708,11 +674,7 @@ async function loadVirtualModule(
   // browser can fetch them. Anchor at a synthetic file under the project root
   // so `./x` style imports inside generated code resolve from root (the same
   // contract Vite offers virtual modules whose ids don't map to a real dir).
-  code = replaceEnvInCode(code, ctx.envDefine ?? buildEnvDefine(
-    loadEnv(config.mode, config.root, config.envPrefix),
-    config.mode,
-    ssrDefineOverrides(ctx.environment?.consumer ?? 'client'),
-  ))
+  code = replaceClientEnv(code, ctx)
   const anchor = path.join(config.root, '__nasti_virtual__.ts')
   code = rewriteImports(code, config, anchor)
 
@@ -762,7 +724,7 @@ async function doBundlePackage(entryFile: string, ctx: TransformMiddlewareContex
   // 详见: https://github.com/zixiao-labs/Nasti/pull/16
   const shim = environment?.config.plugins.length
     ? null
-    : await tryGenerateSubpathShim(entryFile, root)
+    : await tryGenerateSubpathShim(entryFile, config)
   if (shim != null) return shim
 
   const { rolldown } = await import('rolldown')
@@ -824,6 +786,7 @@ async function doBundlePackage(entryFile: string, ctx: TransformMiddlewareContex
       },
     },
     plugins: [
+      devFileAccessPlugin(root),
       ...nativePlugins,
       {
         name: 'nasti:client-dependency-external',
@@ -857,7 +820,8 @@ async function doBundlePackage(entryFile: string, ctx: TransformMiddlewareContex
     ctx.pluginContainer.setModuleWatchFiles(entryFile, [...watchFiles])
   }
 
-  let code = result.output[0].code
+  const chunk = result.output[0]
+  let code = chunk.code
 
   // 将外部化的 bare specifier 改写为 /@modules/ 路径供浏览器加载。
   // 解析相对「本包自身的真实目录」进行（externalSpecToModuleUrl），以兼容 pnpm
@@ -867,195 +831,18 @@ async function doBundlePackage(entryFile: string, ctx: TransformMiddlewareContex
   const externalBaseDir = path.dirname(entryFile)
   code = code
     .replace(/^(import\b[^;'"]*?\bfrom\s+)(['"])([^'"./][^'"]*)(\2)/gm,
-      (_, prefix, q, spec) => `${prefix}${q}${externalSpecToModuleUrl(spec, externalBaseDir, root)}${q}`)
+      (_, prefix, q, spec) => prefix + quoteModuleUrl(externalSpecToModuleUrl(spec, externalBaseDir, root), q))
     .replace(/^(export\b[^;'"]*?\bfrom\s+)(['"])([^'"./][^'"]*)(\2)/gm,
-      (_, prefix, q, spec) => `${prefix}${q}${externalSpecToModuleUrl(spec, externalBaseDir, root)}${q}`)
+      (_, prefix, q, spec) => prefix + quoteModuleUrl(externalSpecToModuleUrl(spec, externalBaseDir, root), q))
     .replace(/^(import\s+)(['"])([^'"./][^'"]*)(\2)/gm,
-      (_, prefix, q, spec) => `${prefix}${q}${externalSpecToModuleUrl(spec, externalBaseDir, root)}${q}`)
+      (_, prefix, q, spec) => prefix + quoteModuleUrl(externalSpecToModuleUrl(spec, externalBaseDir, root), q))
 
   // CJS 外部 require 改写：
   // rolldown 将 CJS 的 require("pkg") 转为 __require("pkg")，在浏览器中抛异常。
   // 收集所有 __require("pkg")，替换为顶层 ESM import 的变量引用。
   code = rewriteExternalRequires(code, externalBaseDir, root)
 
-  // CJS 包的具名导出补全 + ESM-interop default 解包：
-  // rolldown 将 CJS 包包装为 __commonJSMin，只输出 `export default require_xxx()`，
-  // 该调用返回的是整个 CJS exports 对象。这会引发两类问题：
-  //   1. 具名导入失败：`import { parse } from '/@modules/cookie'` 没有静态命名导出。
-  //   2. default 错误：当 CJS 模块自标 `__esModule: true` 且有 `default`
-  //      (tsc/babel 编译 ESM→CJS 的典型产物，如 `@gravity-ui/icons/Sun`)，
-  //      `import X from '...'` 会拿到整个 namespace 对象而不是真正的 default 值，
-  //      在 React 中表现为 "Element type is invalid... got: object"。
-  // 通过 createRequire 在 Node.js 侧加载 CJS 模块、读取 exports，在 bundle
-  // 末尾补具名 export，并按 Node import() interop 语义解包 default。
-  if (code.includes('__commonJSMin')) {
-    code = await injectCjsNamedExports(code, entryFile)
-  }
-
-  return code
-}
-
-/**
- * 当入口是 npm 包的「子路径」（即 `pkg/sub` 形式，对应 `node_modules/pkg/`
- * 内部的某个非主入口文件）时，尝试改用一个薄薄的 re-export shim 替代独立 bundle，
- * shim 通过 `/@modules/<pkgName>` 复用主入口 bundle 的导出。
- *
- * 这样做是为了避免「同一份代码被打到多个 bundle 里」造成的运行时 bug：
- * 例如 `react-aria-components/Select` 与 `react-aria-components` 主入口都内部
- * 依赖 `private/Select.*`，而 rolldown 会把这份相对依赖内联到各自的 bundle 中。
- * 结果是浏览器侧出现两个独立的 `SelectContext = createContext(null)` 实例 ——
- * `<Select>` 写入的 Provider 与下方 `<SelectValue>` 读到的 Consumer 不再指向
- * 同一个 context，`useContext` 返回 null 直接崩。React Aria 的 Tabs / Collection
- * / DialogTrigger 等都属于这一类对 context identity 敏感的设计。
- *
- * 安全前提：shim 仅在主入口 **完整覆盖** 子路径所有具名导出、且各导出值
- * 与主入口下的对应值是 **同一引用**（identity 相等）时生成；否则回退到普通
- * bundling，避免错误改写有副作用的子路径（如真正分裂的入口、wrapped exports）。
- *
- * 仅 dev server 使用：build 模式走单一 rolldown 整图打包，本身不会重复内联。
- */
-async function tryGenerateSubpathShim(entryFile: string, root: string): Promise<string | null> {
-  // 1. 必须位于 node_modules 内
-  const NM = `${path.sep}node_modules${path.sep}`
-  if (!entryFile.includes(NM)) return null
-
-  // 2. 自下而上找第一份带 `name` 的 package.json，确认所属包根目录
-  let pkgDir: string | null = null
-  let pkgName: string | null = null
-  let dir = path.dirname(entryFile)
-  while (true) {
-    const pkgJsonPath = path.join(dir, 'package.json')
-    if (fs.existsSync(pkgJsonPath)) {
-      try {
-        const pkg = JSON.parse(fs.readFileSync(pkgJsonPath, 'utf-8'))
-        if (typeof pkg?.name === 'string' && pkg.name) {
-          pkgDir = dir
-          pkgName = pkg.name
-          break
-        }
-      } catch {
-        // 解析失败：继续向上找，但通常意味着这不是合法包
-      }
-    }
-    const parent = path.dirname(dir)
-    if (parent === dir) return null
-    dir = parent
-    // 一旦走出 node_modules 就放弃（用户源码不应进入此分支）
-    if (!dir.includes(NM)) return null
-  }
-  if (!pkgDir || !pkgName) return null
-
-  // 3. 选择与入口 **同扩展名** 的主入口路径。这一步至关重要：
-  //    主入口的 `.cjs` 与子路径的 `.js`（ESM）在 Node 中会走不同的加载器，
-  //    各自独立产生模块实例 —— 在 step 5 的 identity 校验里永远不等。
-  //    而 dev server 上游 (`resolveUrlToFile`) 优先选取 `.js`/`.mjs` 而非 `.cjs`，
-  //    因此我们必须按入口实际格式去拿匹配的主入口，避免跨格式比较。
-  const entryExt = path.extname(entryFile)
-  const mainEntry = pickMainEntryByExtension(pkgDir, entryExt)
-  if (!mainEntry) return null
-  if (path.resolve(mainEntry) === path.resolve(entryFile)) return null
-
-  // 4. 用 `import()` 加载两侧（兼容 CJS / ESM；Node 会按文件扩展名自动选用
-  //    正确的加载器，并以 file URL 共享模块缓存 —— 内部对相对依赖的 `require`
-  //    会命中同一份 module instance）
-  let mainNs: Record<string, unknown>
-  let subNs: Record<string, unknown>
-  try {
-    mainNs = await import(pathToFileURL(mainEntry).href)
-    subNs = await import(pathToFileURL(entryFile).href)
-  } catch {
-    return null
-  }
-  if (!mainNs || typeof mainNs !== 'object') return null
-  if (!subNs || typeof subNs !== 'object') return null
-
-  const subKeys = Object.keys(subNs).filter(
-    (k) => k !== '__esModule' && k !== 'default' && VALID_IDENT.test(k),
-  )
-  if (subKeys.length === 0) return null
-
-  // 5. 所有具名导出都必须存在于主入口、且引用相等
-  for (const k of subKeys) {
-    if (!(k in mainNs)) return null
-    if (mainNs[k] !== subNs[k]) return null
-  }
-
-  // 子路径的 default 也必须由主入口承载且引用相等，否则下方的
-  // `export default __pkg["default"]` 会暴露错误（甚至 undefined）的 default。
-  if ('default' in subNs) {
-    if (!('default' in mainNs)) return null
-    if (mainNs['default'] !== subNs['default']) return null
-  }
-
-  // 6. 生成 ESM shim：浏览器从 `/@modules/<pkgName>` 取到主 bundle 的命名空间，
-  //    再按子路径所声明的导出名重新对外暴露。
-  //    主入口 URL 必须与「其他模块对该包主入口的裸 import」命中同一个浏览器模块实例
-  //    —— 这正是 shim 去重 context（避免出现两份 `createContext`）的前提，见 PR #16。
-  //    rewriteImports 把用户源码里的裸 import 改写成裸 `/@modules/<pkgName>`，所以当该包
-  //    主入口能从项目根解析、且解析到的就是当前这份包目录（同一版本实例）时，shim 也必须
-  //    用裸 URL —— 浏览器按 URL 字符串去重，带 `?id=` 会被当成另一个模块而重复实例化。
-  //    否则（pnpm 下未提升到顶层的传递依赖，或根部命中的是另一个版本）才回落到 `?id=`
-  //    携带绝对路径，既避免 dev server 从 root 解析 404，也不会串到错误版本。
-  const rootMain = resolveNodeModule(root, pkgName)
-  const mainEntryUrl =
-    rootMain && rootMain.startsWith(pkgDir + path.sep)
-      ? `/@modules/${pkgName}`
-      : `/@modules/${pkgName}?id=${encodeURIComponent(mainEntry)}`
-  const lines: string[] = [
-    `// Nasti subpath shim → ${pkgName} (avoid duplicate bundling)`,
-    `import * as __pkg from "${mainEntryUrl}";`,
-  ]
-  for (const k of subKeys) {
-    lines.push(`export const ${k} = __pkg[${JSON.stringify(k)}];`)
-  }
-  if ('default' in subNs) {
-    lines.push(`export default ("default" in __pkg ? __pkg["default"] : __pkg);`)
-  }
-  return lines.join('\n') + '\n'
-}
-
-/**
- * 解析包主入口绝对路径，**优先匹配指定扩展名**，再回退到任意可用主入口。
- * 主入口候选来自 `exports[\".\"]`（按 import / module / default / require / node 顺序展开嵌套条件）
- * 以及顶层 `module` / `main` 字段。
- */
-function pickMainEntryByExtension(pkgDir: string, preferredExt: string): string | null {
-  const pkgJsonPath = path.join(pkgDir, 'package.json')
-  let pkg: Record<string, any>
-  try {
-    pkg = JSON.parse(fs.readFileSync(pkgJsonPath, 'utf-8'))
-  } catch {
-    return null
-  }
-
-  const candidates: string[] = []
-  const collectFromExportObject = (obj: any) => {
-    if (!obj || typeof obj !== 'object') return
-    for (const cond of ['import', 'module', 'default', 'require', 'node']) {
-      const v = obj[cond]
-      if (typeof v === 'string') candidates.push(v)
-      else if (v && typeof v === 'object') collectFromExportObject(v)
-    }
-  }
-  const dot = pkg?.exports?.['.']
-  if (typeof dot === 'string') candidates.push(dot)
-  else if (dot && typeof dot === 'object') collectFromExportObject(dot)
-  if (typeof pkg.module === 'string') candidates.push(pkg.module)
-  if (typeof pkg.main === 'string') candidates.push(pkg.main)
-
-  // 同扩展名优先
-  for (const cand of candidates) {
-    if (path.extname(cand) === preferredExt) {
-      const full = path.resolve(pkgDir, cand)
-      if (fs.existsSync(full)) return full
-    }
-  }
-  // 任意可用候选
-  for (const cand of candidates) {
-    const full = path.resolve(pkgDir, cand)
-    if (fs.existsSync(full)) return full
-  }
-  return null
+  return injectCjsNamedExports(code, chunk)
 }
 
 /** 将 rolldown 生成的 __require("pkg") 调用转换为顶层 ESM import
@@ -1076,7 +863,7 @@ function rewriteExternalRequires(code: string, baseDir: string, root: string): s
   for (const pkg of pkgs) {
     const safe = pkg.replace(/[^a-zA-Z0-9_$]/g, '_')
     const url = pkg.startsWith('/@modules/') ? pkg : externalSpecToModuleUrl(pkg, baseDir, root)
-    imports.push(`import * as __ns_${safe} from "${url}";`)
+    imports.push(`import * as __ns_${safe} from ${JSON.stringify(url)};`)
     imports.push(`var __req_${safe} = "default" in __ns_${safe} ? __ns_${safe}["default"] : __ns_${safe};`)
     result = result.replaceAll(`__require("${pkg}")`, `__req_${safe}`)
     result = result.replaceAll(`__require('${pkg}')`, `__req_${safe}`)
@@ -1085,42 +872,10 @@ function rewriteExternalRequires(code: string, baseDir: string, root: string): s
   return imports.join('\n') + '\n' + result
 }
 
-const VALID_IDENT = /^[a-zA-Z_$][a-zA-Z0-9_$]*$/
-
-async function injectCjsNamedExports(code: string, entryFile: string): Promise<string> {
-  try {
-    const { createRequire } = await import('module')
-    const req = createRequire(entryFile)
-    const cjsExports = req(entryFile)
-    if (!cjsExports || (typeof cjsExports !== 'object' && typeof cjsExports !== 'function') || Array.isArray(cjsExports)) return code
-
-    const namedKeys = Object.keys(cjsExports).filter(
-      (k) => k !== '__esModule' && k !== 'default' && VALID_IDENT.test(k),
-    )
-
-    // ESM-interop unwrap: when the CJS module marks itself as `__esModule` and
-    // exposes a `default` (typical for tsc/babel-compiled ESM emitted as CJS),
-    // rolldown's `export default require_xxx()` would expose the entire CJS
-    // namespace object instead of the inner `.default` — so `import X from "pkg/sub"`
-    // hands the consumer `{ __esModule: true, default: X }` rather than `X`,
-    // which breaks `<X />` in React with "Element type is invalid ... got: object".
-    // Mirror Node's `import()` interop and unwrap to `__cjsMod.default`.
-    const hasEsmInterop = cjsExports.__esModule === true && 'default' in cjsExports
-
-    if (!hasEsmInterop && namedKeys.length === 0) return code
-
-    // 把末尾的 "export default require_xxx();" 改写为带具名 export 的形式
-    return code.replace(
-      /^export default (\w+\(\));?\s*$/m,
-      (_, call) => [
-        `const __cjsMod = ${call};`,
-        hasEsmInterop ? `export default __cjsMod.default;` : `export default __cjsMod;`,
-        ...namedKeys.map((k) => `export const ${k} = __cjsMod[${JSON.stringify(k)}];`),
-      ].join('\n'),
-    )
-  } catch {
-    return code
-  }
+/** Preserve the source delimiter while escaping paths introduced by resolution. */
+function quoteModuleUrl(url: string, quote: string): string {
+  const literal = JSON.stringify(url)
+  return quote === "'" ? `'${literal.slice(1, -1).replaceAll("'", "\\'")}'` : literal
 }
 
 /**
@@ -1157,19 +912,19 @@ function rewriteImports(
   code = code.replace(
     /\bfrom\s+(['"])([^'"]+)\1/g,
     (match, q: string, s: string, offset: number) =>
-      masked[offset] === 'f' ? `from ${q}${transformSpec(s)}${q}` : match,
+      masked[offset] === 'f' ? `from ${quoteModuleUrl(transformSpec(s), q)}` : match,
   )
   masked = maskStringsAndComments(code)
   code = code.replace(
     /\bimport\s+(['"])([^'"]+)\1/g,
     (match, q: string, s: string, offset: number) =>
-      masked[offset] === 'i' ? `import ${q}${transformSpec(s)}${q}` : match,
+      masked[offset] === 'i' ? `import ${quoteModuleUrl(transformSpec(s), q)}` : match,
   )
   masked = maskStringsAndComments(code)
   return code.replace(
     /\bimport\s*\(\s*(['"])([^'"]+)\1\s*\)/g,
     (match, q: string, s: string, offset: number) =>
-      masked[offset] === 'i' ? `import(${q}${transformSpec(s)}${q})` : match,
+      masked[offset] === 'i' ? `import(${quoteModuleUrl(transformSpec(s), q)})` : match,
   )
 }
 
@@ -1706,12 +1461,8 @@ function resolveExportValue(value: any, pkgDir: string): string | null {
 function resolveUrlToFile(url: string, root: string): string | null {
   // 去除 query / hash，避免污染文件系统路径解析
   const cleanUrl = url.split(/[?#]/)[0]
-
-  // /@modules/ 前缀 → node_modules 预构建
-  if (cleanUrl.startsWith('/@modules/')) {
-    const moduleName = cleanUrl.slice('/@modules/'.length)
-    return resolveNodeModule(root, moduleName)
-  }
+  if (cleanUrl.startsWith('/@modules/') || cleanUrl.includes('\0') ||
+      cleanUrl.split(/[/\\]/).includes('..') || isSensitiveDevPath(cleanUrl)) return null
 
   // /@fs/<abs>：workspace / file: 包在 root 外的源文件（Vite 兼容）
   if (cleanUrl.startsWith('/@fs/')) {
@@ -1722,36 +1473,14 @@ function resolveUrlToFile(url: string, root: string): string | null {
     } else if (!abs.startsWith('/')) {
       abs = '/' + abs
     }
-    try {
-      const real = fs.realpathSync(abs)
-      if (fs.statSync(real).isFile() && isAllowedDevModulePath(real, root)) return real
-    } catch {
-      return null
-    }
-    return null
+    return resolveDevFile(abs, root)
   }
 
-  // 普通路径
+  // A root-relative URL can't select another volume or an absolute path.
   const filePath = path.resolve(root, cleanUrl.replace(/^\//, ''))
-
-  // 精确路径存在
-  if (fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
-    return filePath
-  }
-
-  // 扩展名补全（处理无扩展名导入，如 ./App → ./App.tsx）
-  for (const ext of RESOLVE_EXTENSIONS) {
-    const withExt = filePath + ext
-    if (fs.existsSync(withExt)) return withExt
-  }
-
-  // 目录 index 文件（如 ./utils → ./utils/index.ts）
-  for (const ext of RESOLVE_EXTENSIONS) {
-    const indexFile = path.join(filePath, 'index' + ext)
-    if (fs.existsSync(indexFile)) return indexFile
-  }
-
-  return null
+  if (filePath !== root && !isUnderRoot(filePath, root)) return null
+  const resolved = tryResolveDiskPath(filePath, RESOLVE_EXTENSIONS)
+  return resolved && resolveDevFile(resolved, root)
 }
 
 function isModuleRequest(
