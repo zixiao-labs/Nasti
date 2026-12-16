@@ -175,8 +175,8 @@ jobs:
       - name: Build
         run: pnpm build
 
-      - name: Test native watcher lifecycle
-        run: node --test test/watcher-change.test.mjs
+      - name: Test watcher lifecycle and low file descriptor limits
+        run: node --test test/watcher-change.test.mjs test/watcher-emfile.test.mjs
 
   # Rust 后端独立验证；普通 Nasti 构建与 Node 20 测试不依赖 Rust。
   electron-packager:
