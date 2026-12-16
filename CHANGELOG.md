@@ -1,5 +1,23 @@
 # Changelog
 
+## 3.2.2
+
+- Avoid `EMFILE` during dev server startup and project growth on macOS by
+  using polling when the soft open-file limit is 1024 or lower. Explicit
+  `CHOKIDAR_USEPOLLING` settings still take precedence. Polling also detects
+  file replacements that preserve size and modification time, so SSR caches
+  reflect the new content.
+- Harden dev server file access across module transforms, static assets and
+  dependency bundles. Check resolved paths, deny sensitive files, and restrict
+  lazy compilation to entries registered by the current build.
+- Stop running client dependencies in Node.js to discover exports. CommonJS
+  properties that cannot be inferred statically are not available as named
+  imports. They can be read from the default import when it exposes the full
+  `module.exports` object. If `__esModule` is `true` and a `default` property
+  exists, the default import exposes only `module.exports.default` instead.
+- **Compatibility:** Dev server CORS is now off by default. Set
+  `server.cors: true` only if you intend to allow reads from any origin.
+
 ## 3.2.1
 
 - Update Vue and `@vue/compiler-sfc` together to `3.6.0-rc.19` for Vapor Mode,
