@@ -287,6 +287,7 @@ export interface ServerConfig {
   https?: boolean
   open?: boolean | string
   proxy?: Record<string, string | ProxyConfig>
+  /** Opt in to cross-origin reads of dev server responses from any origin. Default: false. */
   cors?: boolean
   hmr?: boolean | HmrConfig
 }

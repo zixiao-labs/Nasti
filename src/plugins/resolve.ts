@@ -119,10 +119,9 @@ export function resolvePlugin(
 
     load(id) {
       // 虚拟模块（Vite 约定的 `\0` 前缀）交给提供它的插件处理
-      if (id.startsWith('\0')) return null
-      if (!fs.existsSync(id)) return null
+      if (id.startsWith('\0') || id.includes('?')) return null
       // JSON 文件包装为 ES 模块
-      if (id.endsWith('.json')) {
+      if (id.endsWith('.json') && fs.existsSync(id)) {
         const content = fs.readFileSync(id, 'utf-8')
         return `export default ${content}`
       }

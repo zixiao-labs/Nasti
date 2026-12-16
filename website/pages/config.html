@@ -83,9 +83,9 @@
 
   <span class="type">server</span>: {
     <span class="type">port</span>: <span class="orange">3000</span>,
-    <span class="type">host</span>: <span class="orange">true</span>,
+    <span class="type">host</span>: <span class="string">'localhost'</span>,
     <span class="type">open</span>: <span class="orange">true</span>,
-    <span class="type">cors</span>: <span class="orange">true</span>,
+    <span class="type">cors</span>: <span class="orange">false</span>,
     <span class="type">hmr</span>: <span class="orange">true</span>,
   },
 
@@ -164,7 +164,7 @@
         <tr><td><code>host</code></td><td><code>string | boolean</code></td><td><code>'localhost'</code></td><td>监听地址，<code>true</code> 表示 <code>0.0.0.0</code></td></tr>
         <tr><td><code>https</code></td><td><code>boolean</code></td><td><code>false</code></td><td>是否启用 HTTPS</td></tr>
         <tr><td><code>open</code></td><td><code>boolean | string</code></td><td><code>false</code></td><td>自动打开浏览器</td></tr>
-        <tr><td><code>cors</code></td><td><code>boolean</code></td><td><code>true</code></td><td>是否启用 CORS</td></tr>
+        <tr><td><code>cors</code></td><td><code>boolean</code></td><td><code>false</code></td><td>设为 <code>true</code> 允许任意来源跨域读取开发服务器响应，仅在可信环境中按需开启</td></tr>
         <tr><td><code>hmr</code></td><td><code>boolean | HmrConfig</code></td><td><code>true</code></td><td>HMR 配置</td></tr>
       </tbody>
     </table>

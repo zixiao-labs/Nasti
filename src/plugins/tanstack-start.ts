@@ -17,7 +17,7 @@ import { createDebugger } from '../core/debug.js'
 import { REACT_REFRESH_GLOBAL_PREAMBLE } from '../server/middleware.js'
 import { removeTimestampQuery } from '../core/url.js'
 import { START_REFRESH_RUNTIME } from './solid-start-refresh.js'
-import sirv from 'sirv'
+import { serveDevStatic } from '../server/static.js'
 
 const debug = createDebugger('nasti:start')
 
@@ -530,7 +530,7 @@ export async function getServerFnById(id) {
       const relative = path.relative(config.root, routes)
       if (relative.startsWith('..') || path.isAbsolute(relative)) server.watcher.add(routes)
       server.watcher.on('add', added).on('change', updated).on('unlink', removed)
-      server.middlewares.use(sirv(path.join(config.root, 'public'), { dev: true }))
+      server.middlewares.use(serveDevStatic(config.root, true))
       // Do not expose raw server source through Nasti's generic source server.
       server.middlewares.use((req: IncomingMessage, res: ServerResponse, next: () => void) => {
         if (req.url === '/@nasti/client' || req.url === '/@react-refresh') return next()

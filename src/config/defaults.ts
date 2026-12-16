@@ -22,7 +22,7 @@ const defaultServer: Required<ServerConfig> = {
   https: false,
   open: false,
   proxy: {},
-  cors: true,
+  cors: false,
   hmr: true,
 }
 

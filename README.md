@@ -198,6 +198,12 @@ nasti electron [root] [--port 3000] [--no-spawn] [--no-restart]
 nasti electron-build [root] [--outDir dist] [--minify | --no-minify]
 ```
 
+开发服务器默认监听 `localhost`，默认不允许跨域读取。`--host` 会监听所有网卡，
+`server.cors: true` 会允许任意来源读取响应。仅在可信网络中按需开启，勿将开发服务器
+直接暴露到公网。项目源码、`public/` 和可访问的依赖可能被提供给浏览器；不要把密钥放在其中。
+内置开发服务会检查文件真实路径，拒绝 `.env`、`.env.*`、`.git`、`.npmrc` 和常见证书/私钥文件。
+自定义中间件和插件仍是受信任的服务端代码，需自行校验请求并安全序列化虚拟模块中的数据。
+
 ## WebGPU / vgpu
 
 两种 WGSL 工作流任选其一；**不要在同一环境同时启用两个 shader 插件**。
