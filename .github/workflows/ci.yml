@@ -149,6 +149,10 @@ jobs:
         run: node --test test/svelte-preact.test.mjs test/vue-vize.test.mjs
         env:
           NASTI_BROWSER_TESTS: '1'
+      - name: Verify Rolldown bundled dev lazy loading and updates
+        run: node --test test/dev-server-security.test.mjs
+        env:
+          NASTI_BROWSER_TESTS: '1'
 
   # 原生 watcher 的事件路径和时序随平台变化；保留真实磁盘快速保存回归。
   watcher:

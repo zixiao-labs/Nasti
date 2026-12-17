@@ -3,10 +3,13 @@
 
 import type {
   InputOptions,
+  LoadExtraOptions,
   MinifyOptions,
   OutputOptions,
   Plugin as RolldownPlugin,
   RenderedChunk,
+  ResolveIdExtraOptions,
+  TransformExtraOptions,
 } from 'rolldown'
 import type { IncomingMessage, Server as HttpServer, ServerResponse } from 'node:http'
 import type {
@@ -24,14 +27,7 @@ type RolldownObjectHook<K extends keyof RolldownPlugin> = Extract<
 
 type NastiPluginHook<K extends keyof RolldownPlugin, Handler> =
   | Handler
-  | (Omit<RolldownObjectHook<K>, 'handler' | 'sequential'> & {
-      handler: Handler
-      /**
-       * Deprecated Rolldown compatibility metadata. Nasti's dev pipeline is sequential,
-       * and Rolldown currently treats all plugin hooks sequentially.
-       */
-      sequential?: boolean
-    })
+  | (Omit<RolldownObjectHook<K>, 'handler'> & { handler: Handler })
 
 export type Framework = 'react' | 'vue' | 'solid' | 'svelte' | 'preact'
 
@@ -126,8 +122,8 @@ export interface ResolvedReactOptions {
 export interface ExperimentalOptions {
   /**
    * dev 用 Rolldown `dev()` 引擎整体打包 client 环境后从内存服务
-   * （完整打包模式 / Full Bundle Mode）。HMR 由引擎的 patch 机制驱动，
-   * 动态 import 走懒编译端点。依赖 rolldown 实验 API（无 semver 保护，
+   * （完整打包模式 / Full Bundle Mode）。默认运行时收到变更后刷新页面，
+   * 动态 import 按模块编号拉取补丁。依赖 rolldown 实验 API（无 semver 保护，
    * Nasti 会精确锁定经过验证的 Rolldown 版本）。unbundled 管线保持默认。
    * @experimental
    * @default false
@@ -340,7 +336,8 @@ export interface BuildConfig {
    * - input 侧（`treeshake`、`resolve`、`external`、`platform` 等）会合并进 `rolldown()`；
    * - `output` 会合并进 `bundle.write()`，用于控制代码拆分
    *   （`output.codeSplitting`）、chunk 命名等。
-   *   `codeSplitting` 默认 `true` 自动分包，`false` 内联动态导入，对象形式配置手动分包。
+   *   `codeSplitting` 默认 `true` 自动分包，`false` 内联动态导入，对象形式配置
+   *   `groups` 和 `inlineChunks`（内联小型公共 chunk）。
    *
    * 注：`input` 与 `plugins` 由 Nasti 管理，故不在此暴露；`output.dir` 始终由
    * `build.outDir` 决定（HTML 改写依赖产物路径），传入会被忽略。
@@ -441,11 +438,11 @@ export interface NastiPlugin {
   >
   load?: NastiPluginHook<
     'load',
-    (this: PluginContext, id: string) => LoadResult | Promise<LoadResult>
+    (this: PluginContext, id: string, options?: LoadExtraOptions) => LoadResult | Promise<LoadResult>
   >
   transform?: NastiPluginHook<
     'transform',
-    (this: PluginContext, code: string, id: string) => TransformResult | Promise<TransformResult>
+    (this: PluginContext, code: string, id: string, options?: TransformExtraOptions) => TransformResult | Promise<TransformResult>
   >
   /**
    * Rolldown output 阶段钩子：对每个 chunk 的最终代码做变换或按 chunk 收集产物。
@@ -745,8 +742,7 @@ export interface RenderChunkContext {
   environment: EnvironmentInstance
 }
 
-export interface ResolveIdOptions {
-  isEntry?: boolean
+export interface ResolveIdOptions extends Partial<ResolveIdExtraOptions> {
   ssr?: boolean
 }
 

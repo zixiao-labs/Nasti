@@ -59,6 +59,29 @@ for (const callbacks of [false, true]) {
   })
 }
 
+test('inlineChunks embeds a small shared module in lazy routes without disabling splitting', async (t) => {
+  const root = fixture(t)
+  fs.writeFileSync(path.join(root, 'src/main.ts'),
+    'globalThis.loadA = () => import("./a.ts"); globalThis.loadB = () => import("./b.ts")')
+  for (const route of ['a', 'b']) {
+    fs.writeFileSync(path.join(root, `src/${route}.ts`),
+      `import { value } from "./shared.ts"; export const read = () => value; console.log("${route}")`)
+  }
+  const result = await build({
+    root, logLevel: 'silent',
+    build: {
+      minify: false,
+      rolldownOptions: {
+        preserveEntrySignatures: false,
+        output: { codeSplitting: { inlineChunks: { maxSize: 1024 } } },
+      },
+    },
+  })
+  const routes = result.output.filter((chunk) => chunk.isDynamicEntry)
+  assert.equal(routes.length, 2)
+  for (const route of routes) assert.ok(route.moduleIds.some((id) => sharedModule.test(id)))
+})
+
 test('ESM and CommonJS declarations export the current Rolldown code-splitting types', (t) => {
   const root = fixture(t)
   const repo = fileURLToPath(new URL('../', import.meta.url))
@@ -69,7 +92,7 @@ test('ESM and CommonJS declarations export the current Rolldown code-splitting t
 import { defineConfig } from '@nasti-toolchain/nasti'
 import type {
   CodeSplittingOptions, CodeSplittingGroup, CodeSplittingNameFunction,
-  ChunkingContext, NastiRolldownOptions,
+  ChunkingContext, InlineChunksOptions, NastiRolldownOptions,
 } from '@nasti-toolchain/nasti'
 
 const name: CodeSplittingNameFunction = (id, context: ChunkingContext) =>
@@ -77,7 +100,8 @@ const name: CodeSplittingNameFunction = (id, context: ChunkingContext) =>
 const group: CodeSplittingGroup = {
   name, test: /shared/, priority: 20, entriesAware: true,
 }
-const options: CodeSplittingOptions = { groups: [group], minSize: 0 }
+const inlineChunks: InlineChunksOptions = { maxSize: 1024, maxDuplicatedSize: 4096 }
+const options: CodeSplittingOptions = { groups: [group], minSize: 0, inlineChunks }
 const output: NastiRolldownOptions['output'] = { codeSplitting: options }
 defineConfig({ build: { rolldownOptions: { output } } })
 defineConfig({ build: { rolldownOptions: { output: { codeSplitting: true } } } })

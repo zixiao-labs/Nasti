@@ -39,7 +39,7 @@ import { tracePluginHook } from '../core/devtools.js'
 import { getPluginApi, orderPlugins } from '../core/plugin-api.js'
 import { createSsrExternal } from '../core/ssr-external.js'
 import { getSsrConditions } from '../core/ssr-resolve.js'
-import { rolldownLogger } from '../core/rolldown-logger.js'
+import { withRolldownLogger } from '../core/rolldown-logger.js'
 import {
   createBuildAppContext,
   inferEnvironmentEntries,
@@ -108,8 +108,7 @@ export function getRolldownOptions(
   const mergedDefine = { ...vueDefine, ...(userTransform?.define ?? {}), ...envDefine }
 
   const inputOptions: InputOptions = {
-    ...restInputOptions,
-    ...rolldownLogger(config, restInputOptions),
+    ...withRolldownLogger(config, restInputOptions),
     input: entryPoints,
     transform: {
       ...userTransform,
@@ -205,7 +204,10 @@ export function toRolldownPlugins(
       }
       return hook.handler.apply(context, args)
     }
-    return hook.objectHook ? { ...hook.objectHook, handler } : handler
+    if (!hook.objectHook) return handler
+    // Rolldown hooks are always sequential; only forward active hook metadata.
+    const { sequential: _sequential, ...metadata } = hook.objectHook
+    return { ...metadata, handler }
   }
 
   return orderPlugins(plugins).map((plugin) => ({

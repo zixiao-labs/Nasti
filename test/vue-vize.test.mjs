@@ -4,7 +4,7 @@ import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import { parseSync } from 'oxc-parser'
+import { parseSync } from 'rolldown/utils'
 import { SourceMapGenerator } from 'source-map-js'
 import { build, createServer } from '../dist/index.js'
 

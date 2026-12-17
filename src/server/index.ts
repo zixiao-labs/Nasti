@@ -19,6 +19,7 @@ import { createWsHotChannel } from '../core/hot-channel.js'
 import { printServerUrls } from '../core/logger.js'
 import { createDevTools } from './devtools.js'
 import { createWebSocketServer } from './ws.js'
+import type { BundledDevServer } from './bundled/dev-engine.js'
 import {
   transformMiddleware,
   transformRequest as runTransformRequest,
@@ -177,15 +178,17 @@ export async function createServer(inlineConfig: NastiConfig = {}): Promise<DevS
   // DevEngine 整体打包 client 环境，产物从内存服务；中间件注册在
   // transformMiddleware 之前（接管 '/'、/assets/*、懒编译端点）。
   // unbundled 管线保持默认 —— 不开启时下面这段完全不执行。
-  let bundledServer: import('./bundled/dev-engine.js').BundledDevServer | null = null
-  if (config.experimental.bundledDev) {
-    const { createBundledDevServer } = await import('./bundled/dev-engine.js')
-    bundledServer = await createBundledDevServer({
-      config: configWithPlugins,
-      clientEnv,
-      httpServer,
+  let bundledServer: Promise<BundledDevServer> | undefined
+  // Rolldown embeds the WebSocket port in its runtime. Wait for listen(0)
+  // and port retries to resolve, and gate early requests on the same build.
+  const startBundledServer = config.experimental.bundledDev
+    ? () => bundledServer ??= import('./bundled/dev-engine.js').then(({ createBundledDevServer }) =>
+        createBundledDevServer({ config: configWithPlugins, clientEnv, httpServer }))
+    : undefined
+  if (startBundledServer) {
+    app.use((req, res, next) => {
+      void startBundledServer().then((server) => server.middleware(req, res, next), next)
     })
-    app.use(bundledServer.middleware)
   }
 
   // 文件监听
@@ -437,40 +440,16 @@ export async function createServer(inlineConfig: NastiConfig = {}): Promise<DevS
       await startDevPipelines()
       await startEnvironmentDrivers()
 
-      return new Promise((resolve, reject) => {
+      await new Promise<void>((resolve, reject) => {
         let currentPort = finalPort
 
         const onListening = () => {
-          const actualPort = (httpServer.address() as any)?.port ?? currentPort
-          config.server.port = actualPort
-          const localUrl = `http://localhost:${actualPort}/`
-          const networkUrl = host === '0.0.0.0' ? `http://${getNetworkAddress()}:${actualPort}/` : null
-          const driverLocalUrls = Object.values(environmentServices)
-            .flatMap((service) => service.localUrls ?? [])
-          const driverNetworkUrls = Object.values(environmentServices)
-            .flatMap((service) => service.networkUrls ?? [])
-
-          logger.clearScreen('info')
-          if (host === '0.0.0.0' || host === '::') {
-            logger.warn('[nasti] Dev server listening on all interfaces. Only expose it to trusted networks.')
-          }
-          const readyIn = Math.ceil(performance.now() - startTime)
-          logger.info(
-            `\n  ${pc.cyan(pc.bold('NASTI'))} ${pc.cyan(`v${__NASTI_VERSION__}`)}  ${pc.dim('ready in')} ${pc.bold(readyIn)} ${pc.dim('ms')}\n`,
-          )
-          printServerUrls(
-            {
-              local: [localUrl, ...driverLocalUrls],
-              network: [...(networkUrl ? [networkUrl] : []), ...driverNetworkUrls],
-            },
-            logger.info,
-          )
-          logger.info('')
-
-          resolve(server)
+          const address = httpServer.address()
+          config.server.port = address && typeof address !== 'string' ? address.port : currentPort
+          resolve()
         }
 
-        httpServer.on('listening', onListening)
+        httpServer.once('listening', onListening)
         httpServer.on('error', (err: NodeJS.ErrnoException) => {
           if (err.code === 'EADDRINUSE') {
             currentPort++
@@ -483,6 +462,38 @@ export async function createServer(inlineConfig: NastiConfig = {}): Promise<DevS
 
         httpServer.listen(currentPort, host)
       })
+      try {
+        await startBundledServer?.()
+      } catch (error) {
+        await server.close()
+        throw error
+      }
+      const actualPort = config.server.port
+      const localUrl = `http://localhost:${actualPort}/`
+      const networkUrl = host === '0.0.0.0' ? `http://${getNetworkAddress()}:${actualPort}/` : null
+      const driverLocalUrls = Object.values(environmentServices)
+        .flatMap((service) => service.localUrls ?? [])
+      const driverNetworkUrls = Object.values(environmentServices)
+        .flatMap((service) => service.networkUrls ?? [])
+
+      logger.clearScreen('info')
+      if (host === '0.0.0.0' || host === '::') {
+        logger.warn('[nasti] Dev server listening on all interfaces. Only expose it to trusted networks.')
+      }
+      const readyIn = Math.ceil(performance.now() - startTime)
+      logger.info(
+        `\n  ${pc.cyan(pc.bold('NASTI'))} ${pc.cyan(`v${__NASTI_VERSION__}`)}  ${pc.dim('ready in')} ${pc.bold(readyIn)} ${pc.dim('ms')}\n`,
+      )
+      printServerUrls(
+        {
+          local: [localUrl, ...driverLocalUrls],
+          network: [...(networkUrl ? [networkUrl] : []), ...driverNetworkUrls],
+        },
+        logger.info,
+      )
+      logger.info('')
+
+      return server
     },
 
     async transformRequest(url: string) {
@@ -527,7 +538,8 @@ export async function createServer(inlineConfig: NastiConfig = {}): Promise<DevS
           await environment.pluginContainer!.buildEnd()
         }
       }
-      await bundledServer?.close()
+      const bundled = await bundledServer?.catch(() => undefined)
+      await bundled?.close()
       let environmentCloseFailed = false
       let firstEnvironmentCloseError: unknown
       for (const environment of Object.values(environments).reverse()) {
@@ -554,13 +566,6 @@ export async function createServer(inlineConfig: NastiConfig = {}): Promise<DevS
   try {
     await startEnvironmentDrivers()
   } catch (error) {
-    if (bundledServer) {
-      try {
-        await bundledServer.close()
-      } catch (closeError) {
-        logCloseError('bundled dev server after driver startup failure', closeError)
-      }
-    }
     try {
       await watcher.close()
     } catch (closeError) {

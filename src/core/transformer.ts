@@ -1,5 +1,5 @@
 // OXC Transform 封装 - 高性能 TS/JSX/TSX 转译
-import { transformSync } from 'oxc-transform'
+import { transformSync } from 'rolldown/utils'
 import type { ReactFileFilter, ResolvedReactOptions } from '../types.js'
 
 export interface TransformOptions {
@@ -70,8 +70,8 @@ export function transformCode(
     target: options.target,
   })
 
-  if (result.errors && result.errors.length > 0) {
-    const msg = result.errors.map((e: any) => e.message ?? String(e)).join('\n')
+  if (result.errors.length > 0) {
+    const msg = result.errors.map((error) => error.message).join('\n')
     throw new Error(`OXC transform failed for ${filename}:\n${msg}`)
   }
 

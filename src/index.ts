@@ -95,6 +95,7 @@ export type {
   CodeSplittingGroup,
   CodeSplittingNameFunction,
   ChunkingContext,
+  InlineChunksOptions,
 } from 'rolldown'
 export type {
   MonacoEditorPluginOptions,

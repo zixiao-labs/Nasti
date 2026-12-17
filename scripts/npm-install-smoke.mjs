@@ -36,6 +36,7 @@ try {
   // Redact → vinext → Vite React plugin peer chain during resolution.
   const compilerVersions = [
     '0.152.0', '0.153.0', '0.154.0', '0.155.0', '0.156.0', '0.157.0', '0.158.0',
+    '0.162.0', '0.163.0',
   ]
   for (const compiler of [null, ...compilerVersions]) {
     const name = compiler ? `compiler-${compiler}` : 'plain-react'

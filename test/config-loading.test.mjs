@@ -42,3 +42,10 @@ test('a failing TypeScript config preserves its error and removes the temporary 
   await assert.rejects(resolveConfig({ root }, 'serve'), { message: 'config evaluation failed' })
   assert.deepEqual(fs.readdirSync(root), ['nasti.config.mts'])
 })
+
+test('invalid TypeScript configuration reports the parser diagnostic before evaluation', async (t) => {
+  const root = createFixture(t)
+  fs.writeFileSync(path.join(root, 'nasti.config.ts'), 'const entry: = 42')
+  await assert.rejects(resolveConfig({ root }, 'serve'), /Unexpected token/)
+  assert.deepEqual(fs.readdirSync(root), ['nasti.config.ts'])
+})

@@ -1,12 +1,13 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { parseSync, Visitor, type StaticExportEntry } from 'oxc-parser'
+import { parseSync, Visitor, type ParseResult } from 'rolldown/utils'
 import type { OutputChunk } from 'rolldown'
 import type { ResolvedConfig } from '../types.js'
 import { resolveClientDependency, resolveClientDependencySync } from '../core/client-resolve.js'
 import { findNearestPackageRoot, isUnderRoot, resolveDevFile } from './fs-allow.js'
 
 const identifier = /^[a-zA-Z_$][\w$]*$/
+type StaticExportEntry = ParseResult['module']['staticExports'][number]['entries'][number]
 
 /**
  * Share context singletons between pkg and pkg/sub only when the subpath is

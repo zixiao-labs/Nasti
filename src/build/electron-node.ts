@@ -8,6 +8,7 @@ import { resolvePlugin } from '../plugins/resolve.js'
 import { transformCode, transformReactCode, shouldTransform } from '../core/transformer.js'
 import { loadEnv, buildEnvDefine, ssrDefineOverrides } from '../core/env.js'
 import { resolveMinifyOption } from '../core/minify.js'
+import { withRolldownLogger } from '../core/rolldown-logger.js'
 
 interface ElectronNodeOptions {
   outFile: string
@@ -39,7 +40,7 @@ export async function bundleElectronNode(
   } = config.build.rolldownOptions
 
   const bundle = await rolldown({
-    ...restInputOptions,
+    ...withRolldownLogger(config, restInputOptions),
     input: entry,
     platform: 'node',
     transform: {

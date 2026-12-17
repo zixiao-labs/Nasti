@@ -33,7 +33,7 @@ import {
 import { resolvePlugin } from '../plugins/resolve.js'
 import { resolveClientDependency, resolveClientDependencySync } from '../core/client-resolve.js'
 import { orderPlugins } from '../core/plugin-api.js'
-import { rolldownLogger } from '../core/rolldown-logger.js'
+import { withRolldownLogger } from '../core/rolldown-logger.js'
 import { injectCjsNamedExports, tryGenerateSubpathShim } from './dependency-exports.js'
 
 const __dirname_esm = path.dirname(fileURLToPath(import.meta.url))
@@ -768,7 +768,7 @@ async function doBundlePackage(entryFile: string, ctx: TransformMiddlewareContex
   )
 
   const bundle = await rolldown({
-    ...rolldownLogger(config, config.build.rolldownOptions),
+    onLog: withRolldownLogger(config, config.build.rolldownOptions).onLog,
     logLevel: config.build.rolldownOptions.logLevel,
     input: entryFile,
     platform: 'browser',

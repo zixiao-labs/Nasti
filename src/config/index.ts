@@ -127,12 +127,12 @@ function containsComponentFile(dir: string, extension: string, depth = 0): boole
 }
 
 async function loadTsConfig(filePath: string): Promise<NastiConfig> {
-  // 使用 oxc-transform 转译 TS 配置文件
-  const { transformSync } = await import('oxc-transform')
+  const { transformSync } = await import('rolldown/utils')
   const code = fs.readFileSync(filePath, 'utf-8')
   const result = transformSync(filePath, code, {
     typescript: {},
   })
+  if (result.errors.length) throw result.errors[0]
 
   // 每次加载独占一个临时模块，并放在配置文件旁以保留相对导入的解析规则。
   const tmpFile = `${filePath}.timestamp-${Date.now()}-${randomUUID()}.mjs`

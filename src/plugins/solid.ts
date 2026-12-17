@@ -1,6 +1,6 @@
 import type { NastiPlugin, ResolvedConfig } from '../types.js'
 import { importProjectPackage } from '../core/project-import.js'
-import { transformSync } from 'oxc-transform'
+import { transformSync } from 'rolldown/utils'
 import { solidStartRefreshBindings } from './solid-start-refresh.js'
 
 /**

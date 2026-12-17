@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import { parseSync } from 'oxc-parser'
+import { runInNewContext } from 'node:vm'
+import { parseSync } from 'rolldown/utils'
 import { createServer } from '../dist/index.js'
 
 function fixture(t) {
@@ -183,22 +185,90 @@ test('an import edge cannot authorize a package outside the allowed filesystem',
   assert.equal(await server.transformRequest(fsUrl(external)), null)
 })
 
-test('bundled dev only compiles lazy proxy IDs issued by this build', async (t) => {
-  const { root, start } = fixture(t)
+test('bundled dev only accepts module numbers issued by this engine, including tokenized pulls', async (t) => {
+  const { root, outside, start } = fixture(t)
   fs.writeFileSync(path.join(root, 'index.html'), '<script type="module" src="/main.js"></script>')
-  fs.writeFileSync(path.join(root, 'main.js'), 'globalThis.load = () => import("./lazy.js")')
+  fs.writeFileSync(path.join(root, 'main.js'), `
+    globalThis.load = () => import("./lazy.js")
+    globalThis.denied = () => import("./denied.js")
+  `)
   fs.writeFileSync(path.join(root, 'lazy.js'), 'export const value = "LAZY_FIXTURE"')
+  fs.writeFileSync(path.join(root, 'denied.js'), 'export * from "../outside/private.js"')
+  fs.writeFileSync(path.join(outside, 'private.js'), 'export const value = "PRIVATE_FIXTURE"')
   fs.writeFileSync(path.join(root, 'other.js'), 'export const value = "NOT_LAZY"')
   const { get } = await start({ experimental: { bundledDev: true } })
   const code = await (await get('/assets/main.js')).text()
-  const id = JSON.parse(code.match(/\.requestLazy\("[^"]+", ("(?:\\.|[^"\\])*")/)?.[1])
-  const query = (id) => '?' + new URLSearchParams({ id, clientId: 'fixture' })
+  // Run the emitted client without its ESM export list. Let the real runtime
+  // encode the session, module set and nonce rather than hardcoding a bitset.
+  const context = { URL, crypto, btoa, WebSocket: class {} }
+  runInNewContext(code.replace(/^export \{.*$/gm, ''), context)
+  const runtime = context.__rolldown_runtime__
+  assert.equal(runtime.nums.has('other.js'), false)
+  const query = runtime.encodeHave(new Set(), new Set(['lazy.js']), 42)
+  const patch = '/__rolldown_hmr_patch.js?'
+  const have = '/__rolldown_hmr_have'
+  const headers = { 'Content-Type': 'application/x-rolldown-hmr-have' }
+  const post = (body) => get(have, { method: 'POST', headers, body })
+  const token = await (await post(query)).text()
+  for (const params of [query, `t=${token}&n=42`]) {
+    const response = await get(patch + params)
+    assert.equal(response.status, 200)
+    assert.equal(response.headers.get('cache-control'), 'no-store')
+    const body = await response.text()
+    assert.match(body, /beginPayload\(\d+, 42\)/)
+    assert.match(body, /LAZY_FIXTURE/)
+    assert.match(body, /sourceMappingURL=data:application\/json;base64,/)
+    assert.doesNotMatch(body, /NOT_LAZY/)
+  }
+
+  for (const params of [`t=${token}&n=42`, 'id=other.js', `s=${runtime.epoch}&l=invalid`, 's=wrong']) {
+    const response = await get(patch + params)
+    assert.equal(response.status, 200)
+    const body = await response.text()
+    assert.match(body, /__rolldown_runtime__\.reloadNeeded\(/)
+    assert.doesNotMatch(body, /NOT_LAZY|LAZY_FIXTURE/)
+  }
+  assert.equal((await get(have)).status, 405)
+  assert.equal((await get(have, { method: 'POST', body: query })).status, 415)
+  assert.equal((await post('x'.repeat(300 * 1024))).status, 413)
   for (const route of ['/@nasti/lazy', '/@vite/lazy']) {
-    const denied = await get(route + query(id.replace('lazy.js', 'other.js')))
+    const denied = await get(`${route}?id=other.js&clientId=fixture`)
     assert.equal(denied.status, 404)
     assert.doesNotMatch(await denied.text(), /NOT_LAZY/)
   }
-  const response = await get('/@vite/lazy' + query(id))
-  assert.equal(response.status, 200)
-  assert.match(await response.text(), /LAZY_FIXTURE/)
+  const denied = await get(patch + runtime.encodeHave(new Set(), new Set(['denied.js'])))
+  assert.equal(denied.status, 500)
+  assert.doesNotMatch(await denied.text(), /PRIVATE_FIXTURE/)
+})
+
+test('bundled dev pulls lazy modules and reloads fresh output on the bound port', {
+  skip: process.env.NASTI_BROWSER_TESTS !== '1',
+  timeout: 30000,
+}, async (t) => {
+  const { root, start } = fixture(t)
+  fs.writeFileSync(path.join(root, 'index.html'), '<script type="module" src="/main.js"></script>')
+  const main = path.join(root, 'main.js')
+  const source = 'document.title = "before"; globalThis.load = () => import("./lazy.js")'
+  fs.writeFileSync(main, source)
+  fs.writeFileSync(path.join(root, 'lazy.js'), 'export const value = 42')
+  const { server } = await start({ experimental: { bundledDev: true } })
+  const require = createRequire(new URL('../playground/tanstack-react/package.json', import.meta.url))
+  const browser = await require('playwright').chromium.launch({
+    executablePath: process.env.NASTI_CHROME_PATH || undefined,
+  })
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  const socket = page.waitForEvent('websocket')
+  await page.goto(`http://127.0.0.1:${server.config.server.port}`)
+  assert.equal(new URL((await socket).url()).port, String(server.config.server.port))
+  assert.equal(await page.title(), 'before')
+  assert.equal(await page.evaluate(async () => (await window.load()).value), 42)
+  const update = (await socket).waitForEvent('framereceived', {
+    predicate: ({ payload }) => JSON.parse(payload).type === 'hmr:update',
+  })
+  fs.writeFileSync(main, source.replace('before', 'after'))
+  const message = JSON.parse((await update).payload)
+  assert.ok(message.gen > 0 && message.changedIds.includes('main.js') && message.staleIds.includes('main.js'))
+  await page.waitForFunction(() => document.title === 'after')
+  assert.equal(await page.evaluate(async () => (await window.load()).value), 42)
 })

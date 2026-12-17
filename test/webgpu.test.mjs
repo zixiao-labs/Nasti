@@ -9,7 +9,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
 import { wgslVitePlugin } from '@vgpu/wgsl/loader-vite'
-import { transformSync } from 'oxc-transform'
+import { transformSync } from 'rolldown/utils'
 
 import { build, createServer, webgpuPlugin } from '../dist/index.js'
 

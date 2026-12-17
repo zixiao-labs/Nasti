@@ -178,7 +178,6 @@ test('build preserves object hook handlers, filters, ordering, metadata, and con
         name: 'fixture:pre-transform',
         transform: {
           order: 'pre',
-          sequential: false,
           filter: {
             id: { include: /\.js$/, exclude: /ignored\.js$/ },
             code: { include: /BUILD_TARGET/, exclude: /BUILD_IGNORED/ },
@@ -213,16 +212,20 @@ test('build preserves object hook handlers, filters, ordering, metadata, and con
         resolveId: {
           order: 'pre',
           filter: { id: /^virtual:hook-metadata$/ },
-          handler(source) {
+          handler(source, importer, options) {
             assert.equal(this.environment.name, 'client')
+            assert.equal(options.importerPhase, 'evaluation')
+            assert.equal(options.importerRawId, importer)
             events.push('resolveId')
             return `\0${source}`
           },
         },
         load: {
           filter: { id: /^\0virtual:hook-metadata$/ },
-          handler(id) {
+          handler(id, options) {
             assert.equal(this.environment.name, 'client')
+            assert.equal(options.phase, 'evaluation')
+            assert.equal(options.rawId, id)
             events.push('load')
             return 'export const virtualValue = "VIRTUAL_VALUE";'
           },
@@ -295,7 +298,6 @@ test('dev applies object hook order and include/exclude filters in its custom pi
         name: 'fixture:pre-transform',
         transform: {
           order: 'pre',
-          sequential: true,
           filter: {
             id: { include: /\.js$/, exclude: /ignored\.js$/ },
             code: { include: /DEV_TARGET/, exclude: /DEV_IGNORED/ },

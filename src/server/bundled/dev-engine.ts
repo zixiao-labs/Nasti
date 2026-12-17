@@ -3,18 +3,17 @@
 // `experimental.bundledDev`（CLI `--bundle`）把 unbundled 的 transform+sirv
 // 管线换成长驻 Rolldown DevEngine：整体打包 client 环境，产物存内存 Map
 //（**非 memfs**，避免 native / WASM binding 行为差异），经
-// memory-files 中间件服务；HMR 由 onHmrUpdates 的 Patch/FullReload 驱动。
+// memory-files 中间件服务；HMR 由 onHmrUpdates 的 Changed/FullReload 驱动。
 //
-// 客户端运行时：**复用 rolldown 内置的 DefaultDevRuntime**（不传
-// devMode.implement 会替换整个 runtime 模块，包括
-// __toESM 等 scope-hoist helper，自带成本远高于收益）。服务端讲它的协议：
-//   server→client: {type:'connected'} / {type:'hmr:update', path, url} /
+// 复用 Rolldown 内置的 DefaultDevRuntime。它省略查询参数 g，由引擎使用
+// 上次成功输出的代次，因此无需向页面另行注入 hmrGeneration。协议：
+//   server→client: {type:'connected'} / {type:'hmr:update', changedIds, staleIds, gen} /
 //                  {type:'hmr:reload'}
 //   client→server: {type:'hmr:invalidate', moduleId}
 //   ws 连接带 ?clientId=<uuid>（runtime 生成，多 tab 各自独立）
 //
-// 懒编译端点：DevEngine 的 lazy stub 使用 `/@vite/lazy?id=&clientId=`
-//（Vite 专属约定）—— 按已安装版本编码，同时也接受 /@nasti/lazy。
+// Rolldown 1.5 起由客户端按模块编号拉取补丁和懒加载模块。默认运行时收到
+// Changed 会标记过期模块并刷新页面；没有自定义 HMR 边界遍历。
 //
 // React Fast Refresh：复用 rolldown 原生 `viteReactRefreshWrapperPlugin`
 //（计划 §2.5 ✓核实）。契约（由版本锁定与 smoke test 保护）：
@@ -33,11 +32,12 @@
 import path from 'node:path'
 import fs from 'node:fs'
 import crypto from 'node:crypto'
-import { WebSocketServer as WsServer, type WebSocket } from 'ws'
+import { WebSocketServer as WsServer } from 'ws'
 import pc from 'picocolors'
 import type { IncomingMessage, ServerResponse, Server as HttpServer } from 'node:http'
-import type { BindingClientHmrUpdate } from 'rolldown/experimental'
-import type { ModuleInfo } from 'rolldown'
+import type { Duplex } from 'node:stream'
+import { dev, viteReactRefreshWrapperPlugin } from 'rolldown/experimental'
+import type { RolldownOutput } from 'rolldown'
 import type { ResolvedConfig } from '../../types.js'
 import type { NastiEnvironment } from '../../core/environment.js'
 import {
@@ -48,7 +48,8 @@ import {
 } from '../../build/index.js'
 import { processHtml } from '../../plugins/html.js'
 import { readDevHtml } from '../static.js'
-import { devFileAccessPlugin, resolveDevFile } from '../fs-allow.js'
+import { devFileAccessPlugin } from '../fs-allow.js'
+import { createPatchHandler } from './patch.js'
 import { transformReactCode } from '../../core/transformer.js'
 import { getReactRefreshRuntimeEsm } from '../middleware.js'
 import { createDebugger } from '../../core/debug.js'
@@ -80,10 +81,6 @@ class MemoryFiles {
   get(fileName: string) {
     return this.files.get(fileName)
   }
-
-  clear(): void {
-    this.files.clear()
-  }
 }
 
 export interface BundledDevOptions {
@@ -102,27 +99,6 @@ export async function createBundledDevServer(opts: BundledDevOptions): Promise<B
   const { config, clientEnv, httpServer } = opts
   const logger = config.logger
 
-  // 实验 API 守卫：dev/DevEngine 无 semver 保护，导入失败给出明确指引
-  let devFn: typeof import('rolldown/experimental').dev
-  let refreshWrapperFn:
-    | typeof import('rolldown/experimental').viteReactRefreshWrapperPlugin
-    | null = null
-  try {
-    const experimental = await import('rolldown/experimental')
-    devFn = experimental.dev
-    if (typeof devFn !== 'function') throw new Error('dev() export missing')
-    // wrapper 缺失只降级 Fast Refresh（HMR 退化为整页刷新），不阻塞 bundled dev
-    if (typeof experimental.viteReactRefreshWrapperPlugin === 'function') {
-      refreshWrapperFn = experimental.viteReactRefreshWrapperPlugin
-    }
-  } catch (err: any) {
-    throw new Error(
-      `[nasti] experimental.bundledDev requires rolldown's experimental dev() API ` +
-        `(locked version is incompatible; got: ${err.message}). ` +
-        `Remove --bundle / experimental.bundledDev to use the default unbundled dev server.`,
-    )
-  }
-
   const root = fs.realpathSync.native(config.root)
   const html = await readDevHtml(root, config.environments.client?.html)
   const entryPoints = resolveClientEntries(config, html)
@@ -131,40 +107,36 @@ export async function createBundledDevServer(opts: BundledDevOptions): Promise<B
   }
 
   const memoryFiles = new MemoryFiles()
-  const patches = new MemoryFiles()
   /** entry facadeModuleId（绝对路径）→ 内存产物 fileName（assets/main.js） */
   const entryFileNames = new Map<string, string>()
-  const bundledClients = new Map<string, WebSocket>()
-  const lazyEntries = new Set<string>()
+  const wss = new WsServer({ noServer: true })
+
+  function storeOutput(result: RolldownOutput) {
+    for (const file of result.output) {
+      memoryFiles.set(file.fileName, file.type === 'chunk' ? file.code : file.source)
+      if (file.type === 'chunk' && file.isEntry && file.facadeModuleId) {
+        entryFileNames.set(file.facadeModuleId, file.fileName)
+      }
+    }
+  }
 
   // 复用多环境 builder 的 per-env 选项装配（含插件转发表 / define / resolve）
-  // React Fast Refresh 三件套（条件与 unbundled 中间件一致：framework !== 'vue'）：
+  // React Fast Refresh 三件套：
   //   refresh runtime 虚拟模块 + 入口 preamble → OXC refresh 注册转换 →
   //   Nasti 插件 → 原生 wrapper（必须在 OXC 之后才能看到 $RefreshReg$ 调用）
-  const useReactRefresh =
-    config.framework === 'react' && config.server.hmr !== false && refreshWrapperFn != null
+  const useReactRefresh = config.framework === 'react' && config.server.hmr !== false
   const rolldownPlugins = [
     devFileAccessPlugin(root),
-    {
-      name: 'nasti:lazy-entries',
-      moduleParsed(info: ModuleInfo) {
-        // compileEntry accepts a module ID, not a public URL. Only accept
-        // exact lazy proxy IDs emitted by this engine, including nested imports.
-        for (const id of info.dynamicallyImportedIds) {
-          if (/[?&]rolldown-lazy=1$/.test(id)) lazyEntries.add(id)
-        }
-      },
-    },
     ...(useReactRefresh
       ? [
           createReactRefreshRuntimePlugin(entryPoints),
           createBundledOxcRefreshPlugin(config),
         ]
       : []),
-    ...stripCatchAllLoad(toRolldownPlugins(clientEnv.plugins, clientEnv)),
+    ...toRolldownPlugins(clientEnv.plugins, clientEnv),
     ...(useReactRefresh
       ? [
-          refreshWrapperFn!({
+          viteReactRefreshWrapperPlugin({
             cwd: config.root,
             include: [/\.[jt]sx(\?.*)?$/],
             exclude: [/node_modules/],
@@ -186,70 +158,26 @@ export async function createBundledDevServer(opts: BundledDevOptions): Promise<B
   }
   const broadcast = (payload: unknown) => {
     const data = JSON.stringify(payload)
-    for (const ws of bundledClients.values()) {
+    for (const ws of wss.clients) {
       if (ws.readyState === 1) ws.send(data)
     }
   }
-  const sendTo = (clientId: string, payload: unknown) => {
-    const ws = bundledClients.get(clientId)
-    if (ws && ws.readyState === 1) ws.send(JSON.stringify(payload))
-  }
 
-  // HMR 由 DevEngine 内置 watcher 独占驱动（onHmrUpdates）。
-  // DevEngine 1.2+ 由内置 watcher 驱动，手动 invalidate API 已移除。
-  async function processUpdates(
-    updates: BindingClientHmrUpdate[],
-    changedFiles: string[],
-  ): Promise<void> {
-    let needsLatestOutput = false
-    for (const { clientId, update } of updates) {
-      if (update.type === 'Noop') continue
-      if (update.type === 'FullReload') {
-        debug?.(`full reload for ${clientId}: ${update.reason ?? ''}`)
-        needsLatestOutput = true
-        continue
-      }
-      // Patch：存内存 + 通知该 client 拉取。浏览器完成 patch 求值后刷新页面，
-      // 与 unbundled 客户端保持一致；尾部 export {} 同时用于 XSSI 加固。
-      const patchPath = `__nasti_patch/${update.filename}`
-      patches.set(
-        patchPath,
-        update.code + '\n;globalThis.location?.reload();\n;export {}',
-      )
-      if (update.sourcemap && update.sourcemapFilename) {
-        patches.set(`__nasti_patch/${update.sourcemapFilename}`, update.sourcemap)
-      }
-      const url = `/${patchPath}`
-      logger.info(
-        pc.green('hmr update ') +
-          pc.dim(changedFiles.map((f) => path.relative(config.root, f)).join(', ')),
-        { timestamp: true },
-      )
-      sendTo(clientId, { type: 'hmr:update', path: url, url })
-    }
-    if (needsLatestOutput) {
-      await engine.ensureLatestBuildOutput()
-      scheduleFullReload()
-    }
-  }
-
-  const engine = await devFn(
+  const engine = await dev(
     {
       ...inputOptions,
       cwd: config.root,
       // Rolldown bug 规避：inlineConst 与 dev patch 机制冲突（vitejs/vite#21843）
-      optimization: { ...(inputOptions as any).optimization, inlineConst: false },
+      optimization: { ...inputOptions.optimization, inlineConst: false },
       experimental: {
-        ...(inputOptions as any).experimental,
+        ...inputOptions.experimental,
         devMode: {
           lazy: true,
-          // 默认 DevRuntime 把 ws 地址烤进 bundle：指向 Nasti dev server 本身
-          //（端口被占自动 +1 时 HMR ws 会失联 —— 已知限制，产物仍可服务）
-          host: config.server.host === true ? 'localhost' : (config.server.host as string) || 'localhost',
+          host: typeof config.server.host === 'string' ? config.server.host : 'localhost',
           port: config.server.port,
         },
       },
-    } as any,
+    },
     {
       ...outputOptions,
       entryFileNames: 'assets/[name].js',
@@ -265,69 +193,56 @@ export async function createBundledDevServer(opts: BundledDevOptions): Promise<B
           logger.error(pc.red(`[bundled] build error: ${result.message}`), { error: result })
           return
         }
-        for (const file of result.output) {
-          const content = file.type === 'chunk' ? file.code : (file as any).source
-          if (content != null) memoryFiles.set(file.fileName, content)
-          if (file.type === 'chunk' && (file as any).isEntry && (file as any).facadeModuleId) {
-            entryFileNames.set((file as any).facadeModuleId, file.fileName)
-          }
-          // sourcemap 同步进内存
-          if (file.type === 'chunk' && (file as any).map) {
-            memoryFiles.set(`${file.fileName}.map`, JSON.stringify((file as any).map))
-          }
-        }
+        entryFileNames.clear()
+        storeOutput(result)
         debug?.(`bundle output refreshed (${result.output.length} files)`)
       },
-      onAdditionalAssets(result) {
-        for (const file of result.output) {
-          const content = file.type === 'chunk' ? file.code : (file as any).source
-          if (content != null) memoryFiles.set(file.fileName, content)
-        }
-      },
-      async onHmrUpdates(result) {
+      onAdditionalAssets: storeOutput,
+      onHmrUpdates(result) {
         if (result instanceof Error) {
           logger.error(pc.red(`[bundled] hmr error: ${result.message}`), { error: result })
           broadcast({ type: 'error', err: { message: result.message, stack: result.stack } })
           return
         }
-        const { updates, changedFiles } = result
-        debug?.(
-          `onHmrUpdates(engine watcher): ${changedFiles.length} changed, ${updates.length} updates`,
+        const { update, changedFiles } = result
+        if (update.type === 'Noop') return
+        if (update.type === 'FullReload') {
+          debug?.(`full reload: ${update.reason ?? ''}`)
+          return scheduleFullReload()
+        }
+        // Rolldown 等待这个回调结束才能继续重建。不能在这里等待最新产物。
+        const { changedIds, staleIds, gen } = update
+        logger.info(
+          pc.green('hmr update ') +
+            pc.dim(changedFiles.map((f) => path.relative(config.root, f)).join(', ')),
+          { timestamp: true },
         )
-        if (changedFiles.length === 0) return
-        await processUpdates(updates, changedFiles)
+        broadcast({ type: 'hmr:update', changedIds, staleIds, gen })
       },
     },
   )
 
-  await engine.run()
-  await engine.ensureCurrentBuildFinish()
+  try {
+    await engine.run()
+    await engine.ensureCurrentBuildFinish()
+  } catch (error) {
+    await engine.close()
+    throw error
+  }
+  const handlePatch = createPatchHandler(engine)
   logger.info(pc.dim(`  bundled dev engine ready (${entryPoints.length} entries, in-memory)`))
 
   // ── 打包模式专用 ws（默认 DevRuntime 不带子协议，带 ?clientId= 查询）────
-  const wss = new WsServer({ noServer: true })
-  httpServer.on('upgrade', (req, socket, head) => {
+  const onUpgrade = (req: IncomingMessage, socket: Duplex, head: Buffer) => {
     if (req.headers['sec-websocket-protocol'] === 'nasti-hmr') return // unbundled 客户端
     const url = new URL(req.url ?? '/', 'http://localhost')
     const clientId = url.searchParams.get('clientId')
     if (!clientId) return
     wss.handleUpgrade(req, socket, head, (ws) => {
-      bundledClients.set(clientId, ws)
       debug?.(`bundled client connected: ${clientId}`)
-      void engine
-        .registerClient(clientId)
-        .then(async () => {
-          // 入口响应在 runtime 建立 WS 前已经完成；连接后补记初始 payload。
-          for (const fileName of entryFileNames.values()) {
-            await engine.notifyPayloadDelivered(fileName)
-          }
-          ws.send(JSON.stringify({ type: 'connected' }))
-        })
-        .catch((err: any) => {
-          debug?.(`registerClient failed for ${clientId}: ${err?.message ?? err}`)
-          ws.close()
-        })
-      ws.on('message', async (raw) => {
+      ws.send(JSON.stringify({ type: 'connected' }))
+      ws.on('error', (err) => debug?.(`bundled ws error: ${err.message}`))
+      ws.on('message', (raw) => {
         try {
           const msg = JSON.parse(String(raw))
           if (msg.type === 'hmr:invalidate') {
@@ -338,14 +253,9 @@ export async function createBundledDevServer(opts: BundledDevOptions): Promise<B
           debug?.(`bundled ws message error: ${err.message}`)
         }
       })
-      ws.on('close', () => {
-        bundledClients.delete(clientId)
-        engine
-          .removeClient(clientId)
-          .catch((err: any) => debug?.(`removeClient failed for ${clientId}: ${err?.message ?? err}`))
-      })
     })
-  })
+  }
+  httpServer.on('upgrade', onUpgrade)
 
   // ── 中间件：懒编译端点 + 内存产物 + index.html ─────────────────────────
   const middleware: BundledDevServer['middleware'] = (req, res, next) => {
@@ -354,49 +264,13 @@ export async function createBundledDevServer(opts: BundledDevOptions): Promise<B
       const url = new URL(rawUrl, 'http://localhost')
       const pathname = decodeURIComponent(url.pathname)
 
-      // 懒编译（DevEngine stub 使用 /@vite/lazy；/@nasti/lazy 同义）
-      if (pathname === '/@vite/lazy' || pathname === '/@nasti/lazy') {
-        const id = url.searchParams.get('id')
-        const clientId = url.searchParams.get('clientId')
-        if (!id || !clientId) {
-          res.statusCode = 400
-          res.end('// [nasti] lazy endpoint requires id & clientId')
-          return
-        }
-        const file = id.split(/[?#]/, 1)[0]
-        if (!lazyEntries.has(id) || (path.isAbsolute(file) && !resolveDevFile(file, root))) {
-          res.statusCode = 404
-          res.end('Not found')
-          return
-        }
-        const output = await engine.compileEntry(id, clientId)
-        if (output.sourcemap && output.sourcemapFilename) {
-          memoryFiles.set(output.sourcemapFilename, output.sourcemap)
-        }
-        res.once('finish', () => {
-          void engine
-            .notifyPayloadDelivered(output.filename)
-            .catch((err: any) =>
-              debug?.(`notifyPayloadDelivered failed: ${err?.message ?? err}`),
-            )
-        })
-        res.setHeader('Content-Type', 'application/javascript')
-        res.setHeader('Cache-Control', 'no-store')
-        res.end(output.code + '\n;export {}')
-        return
-      }
+      if (await handlePatch(req, res, url)) return
 
-      // HMR patch
-      const patchHit = patches.get(pathname.replace(/^\//, ''))
-      if (patchHit) {
-        res.setHeader('Content-Type', 'application/javascript')
-        res.setHeader('Cache-Control', 'no-store')
-        res.end(patchHit.content)
-        return
-      }
-
-      // 内存产物（ETag/304）
+      // DefaultDevRuntime 收到 Changed 后会重新加载。取最新产物后再检查 ETag，
+      // 即使编辑时没有 WebSocket 连接，刷新页面也不能命中旧代码。
       const fileName = pathname.replace(/^\//, '')
+      const isHtml = pathname === '/' || pathname.endsWith('.html')
+      if (isHtml || memoryFiles.get(fileName)) await engine.ensureLatestBuildOutput()
       const hit = memoryFiles.get(fileName)
       if (hit) {
         if (req.headers['if-none-match'] === hit.etag) {
@@ -407,19 +281,11 @@ export async function createBundledDevServer(opts: BundledDevOptions): Promise<B
         res.setHeader('ETag', hit.etag)
         res.setHeader('Content-Type', MIME_TYPES[path.extname(fileName)] ?? 'application/octet-stream')
         res.setHeader('Cache-Control', 'no-cache')
-        res.once('finish', () => {
-          void engine
-            .notifyPayloadDelivered(fileName)
-            .catch((err: any) =>
-              debug?.(`notifyPayloadDelivered failed: ${err?.message ?? err}`),
-            )
-        })
         res.end(hit.content)
         return
       }
 
-      // index.html：注入 React preamble（unbundled 同款）+ 入口改写到内存产物
-      if (pathname === '/' || pathname.endsWith('.html')) {
+      if (isHtml) {
         const rawHtml = await readDevHtml(root, config.environments.client?.html)
         if (rawHtml) {
           res.setHeader('Content-Type', 'text/html')
@@ -441,6 +307,8 @@ export async function createBundledDevServer(opts: BundledDevOptions): Promise<B
     middleware,
     async close() {
       if (fullReloadTimer) clearTimeout(fullReloadTimer)
+      httpServer.off('upgrade', onUpgrade)
+      for (const ws of wss.clients) ws.terminate()
       wss.close()
       await engine.close()
     },
@@ -448,21 +316,6 @@ export async function createBundledDevServer(opts: BundledDevOptions): Promise<B
 }
 
 // ── React Fast Refresh（bundled 模式三件套）────────────────────────────────
-
-/**
- * 剥掉 nasti:resolve 的文件 load 钩子（仅 bundled 模式）。
- *
- * DevEngine 的文件监听只注册**原生加载过**的模块路径 —— 模块一旦由
- * 插件 load 提供内容，就不进 watch 列表。nasti:resolve 目前只包装 JSON，
- * 但 Rolldown 原生加载已经覆盖这一能力；为确保这些文件仍由 DevEngine
- * 原生读取和监听，bundled 模式下继续剥掉该钩子。
- * 同理：用户插件的 catch-all load 也会让对应文件失去 HMR —— 文档已注记。
- */
-function stripCatchAllLoad(plugins: unknown[]): unknown[] {
-  return plugins.map((p: any) =>
-    p?.name === 'nasti:resolve' ? { ...p, load: undefined } : p,
-  )
-}
 
 /** 入口 preamble 的虚拟模块 specifier（resolveId 映射到 \0 前缀 id） */
 const PREAMBLE_SPEC = 'nasti:react-preamble'

@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { parseSync } from 'oxc-parser'
+import { parseSync } from 'rolldown/utils'
 import { build, createServer, detectFramework, resolveConfig } from '../dist/index.js'
 
 const repo = fileURLToPath(new URL('..', import.meta.url))
