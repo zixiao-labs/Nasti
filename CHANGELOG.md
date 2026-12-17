@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.2.3
+
+- Reduce macOS dev server startup time in worker-based tools. New worker
+  threads inherit the open-file limit if their parent has already checked it.
+  Otherwise, Nasti queries `getconf OPEN_MAX` and falls back to a Node.js
+  diagnostic report only if the query fails. The polling threshold of 1024
+  and explicit `CHOKIDAR_USEPOLLING` overrides are unchanged.
+
 ## 3.2.2
 
 - Avoid `EMFILE` during dev server startup and project growth on macOS by
