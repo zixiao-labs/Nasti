@@ -1,6 +1,8 @@
+import { execFileSync } from 'node:child_process'
 import { statSync, type Stats } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import path from 'node:path'
+import { getEnvironmentData, setEnvironmentData } from 'node:worker_threads'
 import { FSWatcher, type ChokidarOptions, type FSWatcherEventMap } from 'chokidar'
 
 function sameFile(left: Stats, right: Stats): boolean {
@@ -14,20 +16,38 @@ type WatchOptions = ChokidarOptions & {
   ignored: (file: string, stats?: Stats) => boolean
 }
 
-let constrainedFileLimit: boolean | undefined
+const fileLimitKey = '@nasti-toolchain/nasti:darwin:open-files-soft'
+
+function readFileLimit(): number {
+  // A test runner may load Nasti only in isolated workers. On Darwin getconf
+  // reads the inherited soft limit without generating a full Node report.
+  try {
+    const limit = Number(execFileSync('/usr/bin/getconf', ['OPEN_MAX'], {
+      encoding: 'utf8', env: {}, stdio: ['ignore', 'pipe', 'ignore'],
+    }))
+    if (Number.isSafeInteger(limit) && limit > 0) return limit
+  } catch {
+    // Sandboxes and Node's permission model can disallow child processes.
+  }
+  const report = process.report?.getReport() as {
+    userLimits?: { open_files?: { soft?: number | string } }
+  } | undefined
+  return Number(report?.userLimits?.open_files?.soft)
+}
 
 function preferPolling(): boolean {
   // On macOS each native file watch holds an fd. Choose the backend before
   // scanning: even a small initial tree can grow past a constrained limit.
   // Chokidar still honors an explicit CHOKIDAR_USEPOLLING override.
   if (process.platform !== 'darwin' || process.env.CHOKIDAR_USEPOLLING !== undefined) return false
-  // Retain only the decision, not the diagnostic report, across server restarts.
-  if (constrainedFileLimit !== undefined) return constrainedFileLimit
-  const report = process.report?.getReport() as {
-    userLimits?: { open_files?: { soft?: number | string } }
-  } | undefined
-  constrainedFileLimit = Number(report?.userLimits?.open_files?.soft) <= 1024
-  return constrainedFileLimit
+  // The limit is process-wide. Environment data survives server restarts and
+  // is copied to workers created by this thread after the first probe.
+  let limit = getEnvironmentData(fileLimitKey)
+  if (typeof limit !== 'number') {
+    limit = readFileLimit()
+    setEnvironmentData(fileLimitKey, limit)
+  }
+  return limit <= 1024
 }
 
 function isUnwatched(file: string, unwatched: Set<string>): boolean {
