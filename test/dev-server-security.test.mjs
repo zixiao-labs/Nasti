@@ -301,9 +301,12 @@ test(
       path.join(root, 'index.html'),
       '<script type="module" src="/main.js"></script>',
     )
-    const main = path.join(root, 'main.js')
-    const source = 'document.title = "before"; globalThis.load = () => import("./lazy.js")'
-    fs.writeFileSync(main, source)
+    const data = path.join(root, 'data.json')
+    fs.writeFileSync(data, '{"title":"before"}')
+    fs.writeFileSync(
+      path.join(root, 'main.js'),
+      'import data from "./data.json"; document.title = data.title; globalThis.load = () => import("./lazy.js")',
+    )
     fs.writeFileSync(path.join(root, 'lazy.js'), 'export const value = 42')
     const { server } = await start({ experimental: { bundledDev: true } })
     const require = createRequire(
@@ -322,12 +325,12 @@ test(
     const update = (await socket).waitForEvent('framereceived', {
       predicate: ({ payload }) => JSON.parse(payload).type === 'hmr:update',
     })
-    fs.writeFileSync(main, source.replace('before', 'after'))
+    fs.writeFileSync(data, '{"title":"after"}')
     const message = JSON.parse((await update).payload)
     assert.ok(
       message.gen > 0 &&
-        message.changedIds.includes('main.js') &&
-        message.staleIds.includes('main.js'),
+        message.changedIds.includes('data.json') &&
+        message.staleIds.includes('data.json'),
     )
     await page.waitForFunction(() => document.title === 'after')
     assert.equal(await page.evaluate(async () => (await window.load()).value), 42)

@@ -5,6 +5,8 @@
 - Upgrade to Rolldown `1.5.1`. Use its `rolldown/utils` parser and transformer
   (Oxc `0.163.0`) instead of installing separate native bindings. TypeScript
   config syntax errors now fail before evaluation.
+- Let Rolldown load JSON directly in builds and bundled dev. Unbundled dev and
+  the SSR module runner still receive JavaScript modules for JSON imports.
 - Migrate experimental `--bundle` to pull-based lazy compilation. The default
   runtime reloads on changes, connects to the actual listening port and gets
   fresh output even when no browser was connected during an edit. Proxies must

@@ -40,6 +40,23 @@ function fixture(t) {
   return { root, pkg }
 }
 
+test('Rolldown loads native JSON while unbundled dev and SSR get a JS wrapper', async (t) => {
+  const { root } = fixture(t)
+  fs.writeFileSync(path.join(root, 'index.html'), '<script type="module" src="/main.js"></script>')
+  fs.writeFileSync(
+    path.join(root, 'main.js'),
+    'import data from "./data.json"; globalThis.data = data',
+  )
+  fs.writeFileSync(path.join(root, 'data.json'), '{"value":"JSON_SENTINEL"}')
+  const options = { root, framework: 'vue', logLevel: 'silent' }
+  const server = await createServer(options)
+  t.after(() => server.close())
+  assert.match((await server.transformRequest('/data.json')).code, /export default .*JSON_SENTINEL/)
+  assert.equal((await server.ssrLoadModule('/data.json')).default.value, 'JSON_SENTINEL')
+  const result = await build(options)
+  assert.match(result.output.find((file) => file.isEntry).code, /JSON_SENTINEL/)
+})
+
 test('native dependency bundling uses client hooks, private imports, conditions and pre-tree-shake defines', async (t) => {
   const { root, pkg } = fixture(t)
   const seen = []
