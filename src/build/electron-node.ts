@@ -46,7 +46,7 @@ export async function bundleElectronNode(
     transform: {
       ...userTransform,
       target: config.electron.nodeTarget,
-      define: { ...(userTransform?.define ?? {}), ...envDefine },
+      define: { ...userTransform?.define, ...envDefine },
     },
     // 不继承 renderer 的 browser conditions。让 Rolldown 根据 import/require
     // 分别选择条件导出，尤其不能在 dev 中先用 require.resolve 抢走 ESM 入口。

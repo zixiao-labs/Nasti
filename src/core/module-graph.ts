@@ -1,6 +1,6 @@
 // 模块依赖图 - 用于 HMR 追踪模块关系
 
-import type { ModuleNode, TransformResult } from '../types.js'
+import type { ModuleNode } from '../types.js'
 import { removeTimestampQuery } from './url.js'
 
 export class ModuleGraph {

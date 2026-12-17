@@ -1,0 +1,24 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "printWidth": 100,
+  "tabWidth": 2,
+  "useTabs": false,
+  "semi": false,
+  "singleQuote": true,
+  "trailingComma": "all",
+  "sortPackageJson": false,
+  "ignorePatterns": [
+    "**/dist/**",
+    "**/target/**",
+    "**/.nasti/**",
+    "**/.tanstack/**",
+    "**/routeTree.gen.ts",
+    "packages/electron-packager/generated.d.ts",
+    "**/*.md",
+    "**/*.html",
+    "**/*.css",
+    "**/*.toml",
+    "**/*.yaml",
+    "**/*.yml"
+  ]
+}

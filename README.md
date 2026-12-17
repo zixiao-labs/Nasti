@@ -1100,6 +1100,22 @@ monaco.editor.create(document.getElementById('editor')!, {
 
 > 详细说明见 [Monaco Editor 指南](https://nasti.zixiaolabs.com/pages/monaco.html)。
 
+## 本地开发与代码风格
+
+使用 Node.js 24.11+ 和 `package.json` 指定的 pnpm 版本，在仓库根目录运行：
+
+```sh
+pnpm install --frozen-lockfile
+pnpm lint          # Oxlint 检查；pnpm lint:fix 自动修复可安全处理的问题
+pnpm format        # Oxfmt 写回格式，使用两空格、单引号、无分号
+pnpm format:check  # 只检查，不改文件
+pnpm exec tsc --noEmit
+pnpm test
+```
+
+CI 会检查代码和格式。提交前请在根目录运行命令，以便覆盖源码、测试、脚本和
+workspace 示例。生成的路由、原生绑定声明和构建目录不参与检查。
+
 ## 发布与 Context7
 
 通过 `v*` 标签或手动触发的 [npm 发布流程](./.github/workflows/publish.yml) 成功发布后，同一个发布作业会请求刷新 [Nasti 的 Context7 文档索引](https://context7.com/zixiao-labs/nasti)，无需再次审批。

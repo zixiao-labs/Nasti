@@ -105,7 +105,7 @@ export function getRolldownOptions(
   // per-env define 钩子：import.meta.env.SSR 由 consumer 派生
   const env = loadEnv(config.mode, config.root, config.envPrefix)
   const envDefine = buildEnvDefine(env, config.mode, ssrDefineOverrides(environment.consumer))
-  const mergedDefine = { ...vueDefine, ...(userTransform?.define ?? {}), ...envDefine }
+  const mergedDefine = { ...vueDefine, ...userTransform?.define, ...envDefine }
 
   const inputOptions: InputOptions = {
     ...withRolldownLogger(config, restInputOptions),
@@ -119,7 +119,7 @@ export function getRolldownOptions(
     // client/server consumer 都必须使用当前环境的 conditions/mainFields；Lynx
     // BG/MT 通常同为 client consumer，但仍可能声明不同的运行时条件。
     resolve: {
-      ...(userResolve ?? {}),
+      ...userResolve,
       // Environment API 是条件解析的唯一高层入口，优先于继承来的底层选项。
       conditionNames: isServer
         ? getSsrConditions(envOptions.resolve.conditions)
@@ -516,7 +516,8 @@ export async function buildResolvedConfig(
   const initializedEnvironments: NastiEnvironment[] = []
   const buildAppContext = createBuildAppContext(config, environmentResults)
   let clientOutput: BuildResult['output'] = []
-  let buildFailed = false
+  let closeFailed = false
+  let firstCloseError: unknown
 
   try {
     for (const name of buildableNames) {
@@ -537,12 +538,7 @@ export async function buildResolvedConfig(
     for (const plugin of config.plugins) {
       await plugin.afterBuildApp?.(environmentResults, pluginApi, buildAppContext)
     }
-  } catch (error) {
-    buildFailed = true
-    throw error
   } finally {
-    let closeFailed = false
-    let firstCloseError: unknown
     for (const environment of [...initializedEnvironments].reverse()) {
       try {
         await environment.close()
@@ -557,10 +553,9 @@ export async function buildResolvedConfig(
         })
       }
     }
-    if (closeFailed && !buildFailed) {
-      throw firstCloseError
-    }
   }
+  // A build error takes precedence over any failures during cleanup.
+  if (closeFailed) throw firstCloseError
 
   const elapsed = ((performance.now() - startTime) / 1000).toFixed(2)
   const allOutput = [...Object.values(environments).flat(), ...buildAppContext.output]

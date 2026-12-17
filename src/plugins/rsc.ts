@@ -97,14 +97,14 @@ export function rsc(options: RscPluginOptions = {}): NastiPlugin {
         }
       }
 
-      const environments = { ...(config.environments ?? {}) }
+      const environments = { ...config.environments }
       if (names.client !== 'client') {
         environments.client = {
-          ...(environments.client ?? {}),
+          ...environments.client,
           buildEnabled: false,
         }
       }
-      const client = { ...(environments[names.client] ?? {}) }
+      const client = { ...environments[names.client] }
       const clientSeeds = collectClientSeeds(root, config, client, options.entries?.client)
       const generatedClientEntries = discoveredClients
         .filter((item) => item.module.useClient)
@@ -113,7 +113,7 @@ export function rsc(options: RscPluginOptions = {}): NastiPlugin {
       client.entry = uniqueEntries([...clientSeeds, ...generatedClientEntries])
       environments[names.client] = client
 
-      const rscEnvironment = { ...(environments[names.rsc] ?? {}) }
+      const rscEnvironment = { ...environments[names.rsc] }
       rscEnvironment.consumer = 'server'
       const rscEntries = normalizeEntries(options.entries?.rsc)
       if (rscEntries.length > 0) rscEnvironment.entry = rscEntries
@@ -122,7 +122,7 @@ export function rsc(options: RscPluginOptions = {}): NastiPlugin {
       const ssrEntries = normalizeEntries(options.entries?.ssr)
       if (ssrEntries.length > 0 || environments[names.ssr]) {
         environments[names.ssr] = {
-          ...(environments[names.ssr] ?? {}),
+          ...environments[names.ssr],
           consumer: 'server',
           ...(ssrEntries.length > 0 ? { entry: ssrEntries } : {}),
         }

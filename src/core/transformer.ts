@@ -54,7 +54,7 @@ export function transformCode(
   code: string,
   options: TransformOptions = {},
 ): TransformOutput {
-  const isTS = TS_EXTENSIONS.test(filename) || /\.tsx$/.test(filename)
+  const isTS = TS_EXTENSIONS.test(filename) || filename.endsWith('.tsx')
   const isJSX = JSX_EXTENSIONS.test(filename)
 
   const result = transformSync(filename, code, {
@@ -193,11 +193,11 @@ async function loadReactCompiler(): Promise<typeof import('oxc-transform-react')
 
 /** 获取文件的模块类型 */
 export function getModuleType(id: string): 'ts' | 'tsx' | 'js' | 'jsx' | 'css' | 'json' | 'vue' | 'svelte' | 'asset' {
-  if (/\.tsx$/.test(id)) return 'tsx'
-  if (/\.ts$/.test(id) || /\.mts$/.test(id)) return 'ts'
-  if (/\.jsx$/.test(id)) return 'jsx'
-  if (/\.css$/.test(id)) return 'css'
-  if (/\.json$/.test(id)) return 'json'
+  if (id.endsWith('.tsx')) return 'tsx'
+  if (id.endsWith('.ts') || id.endsWith('.mts')) return 'ts'
+  if (id.endsWith('.jsx')) return 'jsx'
+  if (id.endsWith('.css')) return 'css'
+  if (id.endsWith('.json')) return 'json'
   if (VUE_EXTENSION.test(id)) return 'vue'
   if (SVELTE_EXTENSION.test(id)) return 'svelte'
   if (JS_EXTENSIONS.test(id)) return 'js'

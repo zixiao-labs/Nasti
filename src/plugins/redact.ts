@@ -68,7 +68,7 @@ export function redact(options: RedactOptions = {}): NastiPlugin {
       // React 18 needs Redact's separate post-transform contract. Fail explicitly
       // instead of silently omitting that compatibility pass.
       const react = JSON.parse(fs.readFileSync(new URL(resolveProjectImport(root, 'react/package.json')), 'utf8'))
-      if (!/^19\./.test(react.version)) {
+      if (typeof react.version !== 'string' || !react.version.startsWith('19.')) {
         throw new Error('[nasti:redact] The native Redact adapter currently requires React 19.')
       }
       const { redact: createRedact } = await importProjectPackage(root, '@tanstack/redact/vite')

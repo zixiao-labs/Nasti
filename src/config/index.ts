@@ -84,10 +84,10 @@ export function detectFramework(root: string): Framework {
     try {
       const pkg = JSON.parse(fs.readFileSync(packagePath, 'utf-8'))
       const dependencies = {
-        ...(pkg.dependencies ?? {}),
-        ...(pkg.devDependencies ?? {}),
-        ...(pkg.peerDependencies ?? {}),
-        ...(pkg.optionalDependencies ?? {}),
+        ...pkg.dependencies,
+        ...pkg.devDependencies,
+        ...pkg.peerDependencies,
+        ...pkg.optionalDependencies,
       }
       const hasVue = 'vue' in dependencies || '@vue/runtime-dom' in dependencies
       const hasReact = 'react' in dependencies || 'react-dom' in dependencies
@@ -268,7 +268,7 @@ export async function resolveConfig(
   const rawUserEnvironments: Record<string, EnvironmentOptions> = {
     client: {},
     ssr: {},
-    ...(merged.environments ?? {}),
+    ...merged.environments,
   }
   const userEnvironments = Object.fromEntries(
     Object.entries(rawUserEnvironments).map(([name, options]) => [
@@ -434,8 +434,8 @@ export function detectNativeDeps(root: string): string[] {
     return []
   }
   const deps = {
-    ...(pkg.dependencies ?? {}),
-    ...(pkg.optionalDependencies ?? {}),
+    ...pkg.dependencies,
+    ...pkg.optionalDependencies,
   }
   // 已知需要外部化的 Electron 生态 native 模块
   const KNOWN_NATIVE = new Set([

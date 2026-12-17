@@ -21,7 +21,9 @@ export function createDevTools(
   const observer: DevToolsObserver = {
     get active() { return listeners.size > 0 },
     emit(event) {
-      for (const listener of [...listeners]) {
+      // Listeners can subscribe or unsubscribe while handling this event.
+      const snapshot = [...listeners]
+      for (const listener of snapshot) {
         try {
           listener(event)
         } catch (error) {

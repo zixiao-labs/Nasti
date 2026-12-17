@@ -134,7 +134,7 @@ export class NastiModuleRunner {
 
   /** 文件变更时按文件失效（含其所属的虚拟子模块） */
   invalidateFile(file: string): void {
-    for (const key of [...this.cache.keys()]) {
+    for (const key of this.cache.keys()) {
       if (key === file || key.startsWith(file + '?')) {
         this.cache.delete(key)
       }
@@ -413,7 +413,7 @@ export class NastiModuleRunner {
         entry.dependencies.clear()
       }
     }
-    for (const notify of [...this.evaluationWaiters]) notify()
+    for (const notify of this.evaluationWaiters) notify()
   }
 
   private async waitForEvaluation(

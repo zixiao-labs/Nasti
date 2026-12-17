@@ -125,7 +125,7 @@ export function createElectronRendererConfig(
     framework: config.framework,
     base: config.base === '/' ? './' : config.base,
     environments: {
-      ...(inlineConfig.environments ?? {}),
+      ...inlineConfig.environments,
       client: {
         ...inlineClient,
         html: config.electron.renderer,

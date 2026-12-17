@@ -1249,51 +1249,6 @@ function appendTimestampQuery(url: string, timestamp: number): string {
 const RESOLVE_EXTENSIONS = ['.tsx', '.ts', '.jsx', '.js', '.mjs', '.json', '.vue', '.svelte']
 const ESM_CONDITIONS = ['import', 'browser', 'module', 'default']
 
-/** 从 /@modules/pkgName/... URL 中提取包名（支持 scoped 包） */
-function modulesUrlToPkgName(url: string): string {
-  const modulePath = url.slice('/@modules/'.length).split('?')[0]
-  if (modulePath.startsWith('@')) {
-    return modulePath.split('/').slice(0, 2).join('/')
-  }
-  return modulePath.split('/')[0]
-}
-
-/** 从 root 开始向上查找包目录 */
-function findPkgDir(root: string, pkgName: string): string | null {
-  let dir = root
-  for (;;) {
-    const candidate = path.join(dir, 'node_modules', pkgName)
-    if (fs.existsSync(candidate)) return candidate
-    const parent = path.dirname(dir)
-    if (parent === dir) break
-    dir = parent
-  }
-  return null
-}
-
-/**
- * 将 node_modules 文件中的相对导入改写为 /@modules/pkgName/subpath 形式。
- * 浏览器加载 /@modules/pkgName 时，相对路径 ./foo.js 会被解析为 /@modules/foo.js
- * 而非正确的 /@modules/pkgName/dist/foo.js，因此必须在服务端将其改写为绝对路径。
- */
-function rewriteNodeModuleRelativeImports(
-  code: string,
-  pkgName: string,
-  filePath: string,
-  pkgDir: string,
-): string {
-  const fileDir = path.dirname(filePath)
-  const rewrite = (spec: string): string => {
-    const abs = path.resolve(fileDir, spec)
-    const rel = path.relative(pkgDir, abs).replace(/\\/g, '/')
-    return `/@modules/${pkgName}/${rel}`
-  }
-  return code
-    .replace(/\bfrom\s+(['"])(\.\.?\/[^'"]*)\1/g, (_, q, spec) => `from ${q}${rewrite(spec)}${q}`)
-    .replace(/\bimport\s+(['"])(\.\.?\/[^'"]*)\1/g, (_, q, spec) => `import ${q}${rewrite(spec)}${q}`)
-    .replace(/\bimport\s*\(\s*(['"])(\.\.?\/[^'"]*)\1\s*\)/g, (_, q, spec) => `import(${q}${rewrite(spec)}${q})`)
-}
-
 /**
  * 把 bundle 中被 external 化的 bare specifier 解析为浏览器可加载的 URL。
  *

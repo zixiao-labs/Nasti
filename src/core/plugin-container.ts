@@ -52,21 +52,18 @@ export class PluginContainer {
   }
 
   private createContext(dependencies?: Set<string>): PluginContext {
-    const container = this
     return {
-      async resolve(source: string, importer?: string) {
-        return container.resolveId(source, importer)
-      },
-      addWatchFile(fileName) {
-        const file = path.resolve(container.config.root, fileName)
+      resolve: (source, importer) => this.resolveId(source, importer),
+      addWatchFile: (fileName) => {
+        const file = path.resolve(this.config.root, fileName)
         dependencies?.add(file)
-        container.watchedFiles.add(file)
-        container.watchFileHandler?.(file)
+        this.watchedFiles.add(file)
+        this.watchFileHandler?.(file)
       },
-      emitFile(file) {
-        const fileName = file.fileName ?? file.name ?? `asset-${container.emittedFiles.size}`
+      emitFile: (file) => {
+        const fileName = file.fileName ?? file.name ?? `asset-${this.emittedFiles.size}`
         const id = `emitted:${fileName}`
-        container.emittedFiles.set(id, {
+        this.emittedFiles.set(id, {
           fileName,
           source: file.source ?? '',
         })
@@ -75,7 +72,7 @@ export class PluginContainer {
       getModuleInfo(_id): ModuleInfo | null {
         return null
       },
-      environment: container.environment,
+      environment: this.environment,
     }
   }
 

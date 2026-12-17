@@ -1,11 +1,11 @@
 // Copy to clipboard
-function copyCode(btn) {
+window.copyCode = function (btn) {
   const code = btn.parentElement.querySelector('code').textContent;
   navigator.clipboard.writeText(code).then(() => {
     btn.textContent = 'Copied!';
     setTimeout(() => { btn.textContent = 'Copy'; }, 1500);
   });
-}
+};
 
 // Highlight active sidebar link
 document.addEventListener('DOMContentLoaded', () => {
