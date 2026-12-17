@@ -27,9 +27,11 @@ function npm(args, cwd) {
 try {
   // A tarball, not a file:directory link, prevents workspace dependencies from
   // hiding missing peers or selecting the root's development compiler.
-  const [packed] = JSON.parse(
+  const result = JSON.parse(
     npm(['pack', '--json', '--ignore-scripts', '--pack-destination', root], repo),
   )
+  // npm 12 keys the result by package name; npm 10 and 11 return an array.
+  const packed = Array.isArray(result) ? result[0] : result[pkg.name]
   assert.ok(
     packed.files.some(({ path }) => path === 'skills/nasti/SKILL.md'),
     'npm tarball must include the Nasti agent skill at the path pnpm discovers',
