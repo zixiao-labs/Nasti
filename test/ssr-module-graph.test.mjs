@@ -30,13 +30,18 @@ async function fixture(t, create, options = {}) {
   }
   write('package.json', '{"private":true,"type":"module"}')
   write('entry.js', "export { value } from './middle.js';")
-  write('middle.js', "import { value as dep } from './dep.js'; export const value = `middle:${dep}`;")
+  write(
+    'middle.js',
+    "import { value as dep } from './dep.js'; export const value = `middle:${dep}`;",
+  )
   const dep = write('dep.js', 'export const value = "old";')
   server = await create({ root, logLevel: 'silent', ...options })
   // Unwatch every native subscription, not just the root directory, so real
   // queued file events cannot race the deterministic manual watcher emissions.
-  const watched = Object.entries(server.watcher.getWatched())
-    .flatMap(([directory, files]) => [directory, ...files.map((file) => path.join(directory, file))])
+  const watched = Object.entries(server.watcher.getWatched()).flatMap(([directory, files]) => [
+    directory,
+    ...files.map((file) => path.join(directory, file)),
+  ])
   await server.watcher.unwatch(watched)
   return { root, server, write, dep, graph: server.environments.ssr.moduleGraph }
 }
@@ -55,7 +60,10 @@ function node(graph, url, root) {
 
 /** Assert that a dependency edge is recorded in both directions. */
 function edge(importer, dependency) {
-  assert.ok(importer.importedModules.has(dependency), `${importer.url} must import ${dependency.url}`)
+  assert.ok(
+    importer.importedModules.has(dependency),
+    `${importer.url} must import ${dependency.url}`,
+  )
   assert.ok(dependency.importers.has(importer), `${dependency.url} must retain its importer`)
 }
 
@@ -76,97 +84,148 @@ for (const [format, create] of [
 ]) {
   const check = (name, fn) => test(`${format} SSR module graph: ${name}`, { timeout: 10000 }, fn)
 
-  check('Vite encoded module URLs preserve virtual query identity across SSR entry and import edges', async (t) => {
-    const base = 'virtual:tanstack-start-\0validate-server-fn-id'
-    const queries = ['?id=first%2Ffn&flag=one+two', '?id=second%3Ffn&flag=one%20two']
-    const ids = queries.map((query) => '\0' + base + query)
-    const urls = ids.map((id) => '/@id/' + id.replaceAll('\0', '__x00__'))
-    const loaded = []
-    const resolved = []
-    const { server, graph, write } = await fixture(t, create, {
-      plugins: [{
-        name: 'fixture:encoded-virtual',
-        resolveId(id) {
-          resolved.push(id)
-          if (ids.includes(id)) return id
-          if (id === 'virtual:public') return ids[0]
-        },
-        load(id) {
-          if (!ids.includes(id)) return
-          loaded.push(id)
-          return `export const id = ${JSON.stringify(id)}; export const token = {};`
-        },
-      }],
-    })
-    write('encoded.js', `
+  check(
+    'Vite encoded module URLs preserve virtual query identity across SSR entry and import edges',
+    async (t) => {
+      const base = 'virtual:tanstack-start-\0validate-server-fn-id'
+      const queries = ['?id=first%2Ffn&flag=one+two', '?id=second%3Ffn&flag=one%20two']
+      const ids = queries.map((query) => '\0' + base + query)
+      const urls = ids.map((id) => '/@id/' + id.replaceAll('\0', '__x00__'))
+      const loaded = []
+      const resolved = []
+      const { server, graph, write } = await fixture(t, create, {
+        plugins: [
+          {
+            name: 'fixture:encoded-virtual',
+            resolveId(id) {
+              resolved.push(id)
+              if (ids.includes(id)) return id
+              if (id === 'virtual:public') return ids[0]
+            },
+            load(id) {
+              if (!ids.includes(id)) return
+              loaded.push(id)
+              return `export const id = ${JSON.stringify(id)}; export const token = {};`
+            },
+          },
+        ],
+      })
+      write(
+        'encoded.js',
+        `
       import * as first from ${JSON.stringify(urls[0])};
       export { first };
       export const literal = () => import(${JSON.stringify(urls[1])});
       export const dynamic = (url) => import(url);
-    `)
-    const entry = await server.ssrLoadModule('/encoded.js')
-    const first = await server.ssrLoadModule(urls[0] + '&t=123')
-    assert.equal(first, entry.first)
-    assert.equal(await server.ssrLoadModule(ids[0]), first)
-    assert.equal(await server.ssrLoadModule('/@id/virtual:public'), first)
-    const second = await entry.literal()
-    assert.equal(await entry.dynamic(urls[1] + '&t=456'), second)
-    assert.equal(await entry.dynamic(ids[0]), first)
-    assert.equal(await server.ssrLoadModule(urls[1]), second)
-    assert.equal(first.id, ids[0])
-    assert.equal(second.id, ids[1])
-    assert.notEqual(first.token, second.token)
-    await server.environments.ssr.transformRequest(urls[0])
-    assert.deepEqual(loaded.sort(), [...ids].sort())
-    assert.ok(resolved.includes(ids[0]))
-    assert.ok(resolved.includes(ids[1]))
-    assert.ok(!resolved.some((id) => id.includes('/@id/')))
-    for (let i = 0; i < ids.length; i++) {
-      const mod = graph.getModuleById(ids[i])
-      assert.ok(mod)
-      assert.equal(graph.getModuleByUrl(urls[i]), mod)
-      edge(graph.getModuleByUrl('/encoded.js'), mod)
-    }
-  })
-
-  check('static cyclic bodies share TLA completion and failure for every public caller', async (t) => {
-    const { server, write } = await fixture(t, create)
-    const key = `__nasti_cycle_${format}`
-    let release
-    t.after(() => { release?.(); delete globalThis[key] })
-    for (const fail of [false, true]) {
-      let started
-      const entered = new Promise((resolve) => { started = resolve })
-      globalThis[key] = { gate: new Promise((resolve) => { release = resolve }), started }
-      write(`a${fail}.js`, `import './b${fail}.js'; globalThis.${key}.started(); await globalThis.${key}.gate; ${fail ? 'throw new Error("cycle failure");' : 'export const value = "a";'}`)
-      write(`b${fail}.js`, `import './a${fail}.js'; export const value = "b";`)
-      const first = server.ssrLoadModule(`/a${fail}.js`)
-      await entered // b's body has completed, but its static group has not.
-      const calls = [first, ...['a', 'b', 'b'].map((name) => server.ssrLoadModule(`/${name}${fail}.js`))]
-      const results = Promise.allSettled(calls)
-      let settled = false
-      for (const call of calls) call.then(() => { settled = true }, () => { settled = true })
-      await new Promise((resolve) => setTimeout(resolve, 30))
-      assert.equal(settled, false, 'b must not expose its completed body before a finishes')
-      release()
-      const outcomes = await results
-      assert.deepEqual(outcomes.map((result) => result.status), Array(4).fill(fail ? 'rejected' : 'fulfilled'))
-      if (fail) {
-        for (const result of outcomes) assert.match(result.reason.message, /cycle failure/)
-        await assert.rejects(server.ssrLoadModule('/btrue.js'), /cycle failure/)
+    `,
+      )
+      const entry = await server.ssrLoadModule('/encoded.js')
+      const first = await server.ssrLoadModule(urls[0] + '&t=123')
+      assert.equal(first, entry.first)
+      assert.equal(await server.ssrLoadModule(ids[0]), first)
+      assert.equal(await server.ssrLoadModule('/@id/virtual:public'), first)
+      const second = await entry.literal()
+      assert.equal(await entry.dynamic(urls[1] + '&t=456'), second)
+      assert.equal(await entry.dynamic(ids[0]), first)
+      assert.equal(await server.ssrLoadModule(urls[1]), second)
+      assert.equal(first.id, ids[0])
+      assert.equal(second.id, ids[1])
+      assert.notEqual(first.token, second.token)
+      await server.environments.ssr.transformRequest(urls[0])
+      assert.deepEqual(loaded.sort(), [...ids].sort())
+      assert.ok(resolved.includes(ids[0]))
+      assert.ok(resolved.includes(ids[1]))
+      assert.ok(!resolved.some((id) => id.includes('/@id/')))
+      for (let i = 0; i < ids.length; i++) {
+        const mod = graph.getModuleById(ids[i])
+        assert.ok(mod)
+        assert.equal(graph.getModuleByUrl(urls[i]), mod)
+        edge(graph.getModuleByUrl('/encoded.js'), mod)
       }
-    }
-  })
+    },
+  )
+
+  check(
+    'static cyclic bodies share TLA completion and failure for every public caller',
+    async (t) => {
+      const { server, write } = await fixture(t, create)
+      const key = `__nasti_cycle_${format}`
+      let release
+      t.after(() => {
+        release?.()
+        delete globalThis[key]
+      })
+      for (const fail of [false, true]) {
+        let started
+        const entered = new Promise((resolve) => {
+          started = resolve
+        })
+        globalThis[key] = {
+          gate: new Promise((resolve) => {
+            release = resolve
+          }),
+          started,
+        }
+        write(
+          `a${fail}.js`,
+          `import './b${fail}.js'; globalThis.${key}.started(); await globalThis.${key}.gate; ${fail ? 'throw new Error("cycle failure");' : 'export const value = "a";'}`,
+        )
+        write(`b${fail}.js`, `import './a${fail}.js'; export const value = "b";`)
+        const first = server.ssrLoadModule(`/a${fail}.js`)
+        await entered // b's body has completed, but its static group has not.
+        const calls = [
+          first,
+          ...['a', 'b', 'b'].map((name) => server.ssrLoadModule(`/${name}${fail}.js`)),
+        ]
+        const results = Promise.allSettled(calls)
+        let settled = false
+        for (const call of calls)
+          call.then(
+            () => {
+              settled = true
+            },
+            () => {
+              settled = true
+            },
+          )
+        await new Promise((resolve) => setTimeout(resolve, 30))
+        assert.equal(settled, false, 'b must not expose its completed body before a finishes')
+        release()
+        const outcomes = await results
+        assert.deepEqual(
+          outcomes.map((result) => result.status),
+          Array(4).fill(fail ? 'rejected' : 'fulfilled'),
+        )
+        if (fail) {
+          for (const result of outcomes) assert.match(result.reason.message, /cycle failure/)
+          await assert.rejects(server.ssrLoadModule('/btrue.js'), /cycle failure/)
+        }
+      }
+    },
+  )
 
   check('dynamic imports never receive partial exports through a static backedge', async (t) => {
     const { server, write } = await fixture(t, create)
     const key = `__nasti_dynamic_${format}`
     let release
     let started
-    const entered = new Promise((resolve) => { started = resolve })
-    globalThis[key] = { events: [], started, gate: new Promise((resolve) => { release = resolve }) }
-    t.after(() => { delete globalThis[key] })
-    write('a.js', `globalThis.${key}.pending = import('./b.js').then(() => globalThis.${key}.events.push('dynamic')); globalThis.${key}.started(); await globalThis.${key}.gate; globalThis.${key}.events.push('a'); export const value = 'a';`)
+    const entered = new Promise((resolve) => {
+      started = resolve
+    })
+    globalThis[key] = {
+      events: [],
+      started,
+      gate: new Promise((resolve) => {
+        release = resolve
+      }),
+    }
+    t.after(() => {
+      delete globalThis[key]
+    })
+    write(
+      'a.js',
+      `globalThis.${key}.pending = import('./b.js').then(() => globalThis.${key}.events.push('dynamic')); globalThis.${key}.started(); await globalThis.${key}.gate; globalThis.${key}.events.push('a'); export const value = 'a';`,
+    )
     write('b.js', `import './a.js'; globalThis.${key}.events.push('b'); export const value = 'b';`)
     const load = server.ssrLoadModule('/a.js')
     await entered
@@ -180,7 +239,10 @@ for (const [format, create] of [
     write('await-b.js', "import './await-a.js'; export const value = 'b';")
     const pending = server.ssrLoadModule('/await-a.js')
     const outcome = await Promise.race([
-      pending.then(() => 'fulfilled', () => 'rejected'),
+      pending.then(
+        () => 'fulfilled',
+        () => 'rejected',
+      ),
       new Promise((resolve) => setTimeout(() => resolve('pending'), 100)),
     ])
     assert.equal(outcome, 'pending', 'awaited dynamic cycles must not falsely succeed')
@@ -193,32 +255,54 @@ for (const [format, create] of [
     const entered = {}
     const gates = {}
     for (const name of ['a', 'b']) {
-      entered[name] = new Promise((resolve) => { starts[name] = () => resolve(name) })
-      gates[name] = new Promise((resolve) => { releases[name] = resolve })
+      entered[name] = new Promise((resolve) => {
+        starts[name] = () => resolve(name)
+      })
+      gates[name] = new Promise((resolve) => {
+        releases[name] = resolve
+      })
     }
     globalThis[key] = { starts, gates }
-    t.after(() => { releases.a(); releases.b(); delete globalThis[key] })
+    t.after(() => {
+      releases.a()
+      releases.b()
+      delete globalThis[key]
+    })
     let arrivals = 0
     let releaseTransforms
-    const barrier = new Promise((resolve) => { releaseTransforms = resolve })
-    const { server, root, write } = await fixture(t, create, {
-      plugins: [{
-        name: 'fixture:concurrent-tla',
-        async transform(code, id) {
-          if (['a', 'b'].some((name) => id === path.join(root, `${name}.js`))) {
-            if (++arrivals === 2) releaseTransforms()
-            await barrier
-          }
-          return code
-        },
-      }],
+    const barrier = new Promise((resolve) => {
+      releaseTransforms = resolve
     })
-    for (const [name, dependency] of [['a', 'b'], ['b', 'a']]) {
-      write(`${name}.js`, `import './${dependency}.js'; globalThis.${key}.starts.${name}(); await globalThis.${key}.gates.${name}; export const value = '${name}';`)
+    const { server, root, write } = await fixture(t, create, {
+      plugins: [
+        {
+          name: 'fixture:concurrent-tla',
+          async transform(code, id) {
+            if (['a', 'b'].some((name) => id === path.join(root, `${name}.js`))) {
+              if (++arrivals === 2) releaseTransforms()
+              await barrier
+            }
+            return code
+          },
+        },
+      ],
+    })
+    for (const [name, dependency] of [
+      ['a', 'b'],
+      ['b', 'a'],
+    ]) {
+      write(
+        `${name}.js`,
+        `import './${dependency}.js'; globalThis.${key}.starts.${name}(); await globalThis.${key}.gates.${name}; export const value = '${name}';`,
+      )
     }
     let settled = 0
     const calls = ['a', 'b', 'a', 'b'].map((name) =>
-      server.ssrLoadModule(`/${name}.js`).then((exports) => { settled++; return exports }))
+      server.ssrLoadModule(`/${name}.js`).then((exports) => {
+        settled++
+        return exports
+      }),
+    )
     const first = await Promise.race(Object.values(entered))
     releases[first]()
     await entered[first === 'a' ? 'b' : 'a']
@@ -229,7 +313,10 @@ for (const [format, create] of [
     const results = await Promise.all(calls)
     assert.equal(results[0], results[2])
     assert.equal(results[1], results[3])
-    assert.deepEqual(results.map((result) => result.value), ['a', 'b', 'a', 'b'])
+    assert.deepEqual(
+      results.map((result) => result.value),
+      ['a', 'b', 'a', 'b'],
+    )
   })
 
   check('evaluation alone populates canonical transitive graph and transforms', async (t) => {
@@ -242,13 +329,15 @@ for (const [format, create] of [
   check('direct transforms share evaluation cache and watcher invalidates the chain', async (t) => {
     let transforms = 0
     const { server, root, graph, write, dep } = await fixture(t, create, {
-      plugins: [{
-        name: 'fixture:count',
-        transform(code, id) {
-          if (id.startsWith(root)) transforms++
-          return code
+      plugins: [
+        {
+          name: 'fixture:count',
+          transform(code, id) {
+            if (id.startsWith(root)) transforms++
+            return code
+          },
         },
-      }],
+      ],
     })
     for (const url of ['/entry.js', '/middle.js', '/dep.js']) {
       const result = await server.transformEnvironmentRequest('ssr', url)
@@ -273,15 +362,18 @@ for (const [format, create] of [
         ssr: { consumer: 'server' },
         worker: { consumer: 'server' },
       },
-      plugins: [{
-        name: 'fixture:ssr-only',
-        applyToEnvironment: (environment) => environment.name === 'ssr',
-        transform: (code) => code.replace('PLUGIN_VALUE', 'ssr-plugin'),
-      }, {
-        name: 'fixture:worker-only',
-        applyToEnvironment: (environment) => environment.name === 'worker',
-        transform: (code) => code.replace('PLUGIN_VALUE', 'worker-plugin'),
-      }],
+      plugins: [
+        {
+          name: 'fixture:ssr-only',
+          applyToEnvironment: (environment) => environment.name === 'ssr',
+          transform: (code) => code.replace('PLUGIN_VALUE', 'ssr-plugin'),
+        },
+        {
+          name: 'fixture:worker-only',
+          applyToEnvironment: (environment) => environment.name === 'worker',
+          transform: (code) => code.replace('PLUGIN_VALUE', 'worker-plugin'),
+        },
+      ],
     })
     write('isolated.js', 'export const value = [import.meta.env.SSR, "PLUGIN_VALUE"];')
     const ssr = await server.transformEnvironmentRequest('ssr', '/isolated.js')
@@ -297,60 +389,75 @@ for (const [format, create] of [
     assert.deepEqual(b.transformResult, worker)
   })
 
-  check('aliases, virtual queries, timestamps and dynamic imports retain graph identity', async (t) => {
-    const { server, root, graph, write } = await fixture(t, create, {
-      resolve: { alias: { 'fixture-alias': './dep.js' } },
-      plugins: [{
-        name: 'fixture:virtual',
-        resolveId(id) {
-          if (id.startsWith('virtual:query?')) return '\0' + id
-        },
-        load(id) {
-          if (id.startsWith('\0virtual:query?')) return `export const value = ${JSON.stringify(id.split('?')[1])};`
-        },
-      }],
-    })
-    write('entry.js', [
-      'export { value } from "fixture-alias";',
-      'import "./dep.js?t=123";',
-      'import "virtual:query?one"; import "virtual:query?two";',
-      'export const literal = () => import("./literal.js");',
-      'export const runtime = (name) => import(name);',
-    ].join('\n'))
-    write('literal.js', 'export const value = "literal";')
-    write('runtime.js', 'export const value = "runtime";')
-    await server.transformEnvironmentRequest('ssr', '/entry.js?t=123')
-    const entry = node(graph, '/entry.js', root)
-    const dep = node(graph, '/dep.js', root)
-    edge(entry, dep)
-    edge(entry, node(graph, '/literal.js', root))
-    const one = graph.getModuleById('\0virtual:query?one')
-    const two = graph.getModuleById('\0virtual:query?two')
-    assert.ok(one)
-    assert.ok(two)
-    assert.notEqual(one, two)
-    assert.equal(one.file, null)
-    edge(entry, one)
-    edge(entry, two)
-    assert.equal(graph.getModuleByUrl('/entry.js?t=456'), entry)
-    await server.transformEnvironmentRequest('ssr', 'fixture-alias')
-    assert.equal(graph.getModuleByUrl('fixture-alias'), dep)
-    await server.transformEnvironmentRequest('ssr', 'virtual:query?one')
-    assert.equal(graph.getModuleByUrl('virtual:query?one'), one)
-    const exports = await server.ssrLoadModule('/entry.js')
-    assert.equal(exports.value, 'old')
-    assert.equal(graph.getModuleByUrl('/dep.js?t=123'), dep)
-    assert.equal(graph.getModuleById(path.join(root, 'dep.js')), dep)
-    assert.equal((await exports.literal()).value, 'literal')
-    assert.equal((await exports.runtime('./runtime.js')).value, 'runtime')
-    edge(entry, node(graph, '/runtime.js', root))
-  })
+  check(
+    'aliases, virtual queries, timestamps and dynamic imports retain graph identity',
+    async (t) => {
+      const { server, root, graph, write } = await fixture(t, create, {
+        resolve: { alias: { 'fixture-alias': './dep.js' } },
+        plugins: [
+          {
+            name: 'fixture:virtual',
+            resolveId(id) {
+              if (id.startsWith('virtual:query?')) return '\0' + id
+            },
+            load(id) {
+              if (id.startsWith('\0virtual:query?'))
+                return `export const value = ${JSON.stringify(id.split('?')[1])};`
+            },
+          },
+        ],
+      })
+      write(
+        'entry.js',
+        [
+          'export { value } from "fixture-alias";',
+          'import "./dep.js?t=123";',
+          'import "virtual:query?one"; import "virtual:query?two";',
+          'export const literal = () => import("./literal.js");',
+          'export const runtime = (name) => import(name);',
+        ].join('\n'),
+      )
+      write('literal.js', 'export const value = "literal";')
+      write('runtime.js', 'export const value = "runtime";')
+      await server.transformEnvironmentRequest('ssr', '/entry.js?t=123')
+      const entry = node(graph, '/entry.js', root)
+      const dep = node(graph, '/dep.js', root)
+      edge(entry, dep)
+      edge(entry, node(graph, '/literal.js', root))
+      const one = graph.getModuleById('\0virtual:query?one')
+      const two = graph.getModuleById('\0virtual:query?two')
+      assert.ok(one)
+      assert.ok(two)
+      assert.notEqual(one, two)
+      assert.equal(one.file, null)
+      edge(entry, one)
+      edge(entry, two)
+      assert.equal(graph.getModuleByUrl('/entry.js?t=456'), entry)
+      await server.transformEnvironmentRequest('ssr', 'fixture-alias')
+      assert.equal(graph.getModuleByUrl('fixture-alias'), dep)
+      await server.transformEnvironmentRequest('ssr', 'virtual:query?one')
+      assert.equal(graph.getModuleByUrl('virtual:query?one'), one)
+      const exports = await server.ssrLoadModule('/entry.js')
+      assert.equal(exports.value, 'old')
+      assert.equal(graph.getModuleByUrl('/dep.js?t=123'), dep)
+      assert.equal(graph.getModuleById(path.join(root, 'dep.js')), dep)
+      assert.equal((await exports.literal()).value, 'literal')
+      assert.equal((await exports.runtime('./runtime.js')).value, 'runtime')
+      edge(entry, node(graph, '/runtime.js', root))
+    },
+  )
 
   check('source edits replace both edge directions and exclude external imports', async (t) => {
     const { server, graph, root, write } = await fixture(t, create)
-    write('node_modules/fixture-native/package.json', '{"name":"fixture-native","type":"module","exports":"./index.js"}')
+    write(
+      'node_modules/fixture-native/package.json',
+      '{"name":"fixture-native","type":"module","exports":"./index.js"}',
+    )
     write('node_modules/fixture-native/index.js', 'export const value = "native";')
-    write('entry.js', 'import "fixture-native"; import "node:path"; export { value } from "./dep.js";')
+    write(
+      'entry.js',
+      'import "fixture-native"; import "node:path"; export { value } from "./dep.js";',
+    )
     await server.transformEnvironmentRequest('ssr', '/entry.js')
     const entry = node(graph, '/entry.js', root)
     const old = node(graph, '/dep.js', root)
@@ -381,12 +488,14 @@ for (const [format, create] of [
           },
         },
       },
-      plugins: [{
-        name: 'fixture:compile-dependency',
-        transform(code, id) {
-          if (id === path.join(root, 'dep.js')) return code.replace('RAW', 'TRANSFORMED')
+      plugins: [
+        {
+          name: 'fixture:compile-dependency',
+          transform(code, id) {
+            if (id === path.join(root, 'dep.js')) return code.replace('RAW', 'TRANSFORMED')
+          },
         },
-      }],
+      ],
     })
     write('entry.js', 'export { value } from "./dep.js";')
     write('dep.js', 'export const value = "RAW";')
@@ -422,18 +531,22 @@ for (const [format, create] of [
   check('concurrent initial loads transform each canonical module only once', async (t) => {
     const counts = new Map()
     const { server, root } = await fixture(t, create, {
-      plugins: [{
-        name: 'fixture:concurrent',
-        async transform(code, id) {
-          if (id.startsWith(root)) {
-            counts.set(id, (counts.get(id) ?? 0) + 1)
-            await new Promise((resolve) => setTimeout(resolve, 10))
-          }
-          return code
+      plugins: [
+        {
+          name: 'fixture:concurrent',
+          async transform(code, id) {
+            if (id.startsWith(root)) {
+              counts.set(id, (counts.get(id) ?? 0) + 1)
+              await new Promise((resolve) => setTimeout(resolve, 10))
+            }
+            return code
+          },
         },
-      }],
+      ],
     })
-    const results = await Promise.all(Array.from({ length: 6 }, () => server.ssrLoadModule('/entry.js')))
+    const results = await Promise.all(
+      Array.from({ length: 6 }, () => server.ssrLoadModule('/entry.js')),
+    )
     for (const result of results) assert.equal(result, results[0])
     assert.equal(counts.size, 3)
     for (const count of counts.values()) assert.equal(count, 1)
@@ -441,7 +554,10 @@ for (const [format, create] of [
 
   check('direct cyclic imports support deferred reads of live exports', async (t) => {
     const { server, write } = await fixture(t, create)
-    write('a.js', 'import { b } from "./b.js"; export function a() { return "a"; } export const value = () => b();')
+    write(
+      'a.js',
+      'import { b } from "./b.js"; export function a() { return "a"; } export const value = () => b();',
+    )
     write('b.js', 'import { a } from "./a.js"; export function b() { return a() + "b"; }')
     const a = await server.ssrLoadModule('/a.js')
     assert.equal(a.value(), 'ab')
@@ -452,20 +568,27 @@ for (const [format, create] of [
   check('cycles between concurrent roots are detected across evaluation stacks', async (t) => {
     let arrivals = 0
     let release
-    const barrier = new Promise((resolve) => { release = resolve })
-    const { server, root, write } = await fixture(t, create, {
-      plugins: [{
-        name: 'fixture:concurrent-cycle',
-        async transform(code, id) {
-          if ([path.join(root, 'a.js'), path.join(root, 'b.js')].includes(id)) {
-            if (++arrivals === 2) release()
-            await barrier
-          }
-          return code
-        },
-      }],
+    const barrier = new Promise((resolve) => {
+      release = resolve
     })
-    write('a.js', 'import { b } from "./b.js"; export function a() { return "a"; } export const value = () => b();')
+    const { server, root, write } = await fixture(t, create, {
+      plugins: [
+        {
+          name: 'fixture:concurrent-cycle',
+          async transform(code, id) {
+            if ([path.join(root, 'a.js'), path.join(root, 'b.js')].includes(id)) {
+              if (++arrivals === 2) release()
+              await barrier
+            }
+            return code
+          },
+        },
+      ],
+    })
+    write(
+      'a.js',
+      'import { b } from "./b.js"; export function a() { return "a"; } export const value = () => b();',
+    )
     write('b.js', 'import { a } from "./a.js"; export function b() { return a() + "b"; }')
     const [a, b, again] = await Promise.all([
       server.ssrLoadModule('/a.js'),
@@ -481,24 +604,38 @@ for (const [format, create] of [
   check('noncyclic concurrent imports wait for TLA and deduplicate evaluation', async (t) => {
     let started
     let release
-    const loading = new Promise((resolve) => { started = resolve })
-    const gate = new Promise((resolve) => { release = resolve })
+    const loading = new Promise((resolve) => {
+      started = resolve
+    })
+    const gate = new Promise((resolve) => {
+      release = resolve
+    })
     const key = `__nasti_tla_${format}`
     globalThis[key] = { started, gate, evaluations: 0 }
-    t.after(() => { release(); delete globalThis[key] })
+    t.after(() => {
+      release()
+      delete globalThis[key]
+    })
     const { server, write } = await fixture(t, create)
-    write('slow.js', `
+    write(
+      'slow.js',
+      `
       const state = globalThis[${JSON.stringify(key)}];
       state.evaluations++;
       state.started();
       await state.gate;
       export const value = "ready";
-    `)
+    `,
+    )
     write('left.js', 'export { value } from "./slow.js";')
     write('right.js', 'export { value } from "./slow.js";')
     let settled = 0
     const imports = ['/slow.js', '/slow.js', '/left.js', '/right.js'].map((url) =>
-      server.ssrLoadModule(url).then((exports) => { settled++; return exports }))
+      server.ssrLoadModule(url).then((exports) => {
+        settled++
+        return exports
+      }),
+    )
     await loading
     // Let the other roots reach the pending dependency before opening the gate.
     await new Promise((resolve) => setTimeout(resolve, 30))
@@ -511,54 +648,75 @@ for (const [format, create] of [
     assert.equal(globalThis[key].evaluations, 1)
   })
 
-  check('invalidated in-flight waits do not create cycles in replacement evaluations', async (t) => {
-    let oldStarted
-    let newStarted
-    let releaseOld
-    let releaseNew
-    const oldLoading = new Promise((resolve) => { oldStarted = resolve })
-    const newLoading = new Promise((resolve) => { newStarted = resolve })
-    const key = `__nasti_wait_generation_${format}`
-    globalThis[key] = {
-      oldStarted,
-      newStarted,
-      oldGate: new Promise((resolve) => { releaseOld = resolve }),
-      newGate: new Promise((resolve) => { releaseNew = resolve }),
-    }
-    t.after(() => { releaseOld(); releaseNew(); delete globalThis[key] })
-    const { server, graph, write } = await fixture(t, create)
-    write('a.js', 'export { value } from "./b.js";')
-    write('b.js', `
+  check(
+    'invalidated in-flight waits do not create cycles in replacement evaluations',
+    async (t) => {
+      let oldStarted
+      let newStarted
+      let releaseOld
+      let releaseNew
+      const oldLoading = new Promise((resolve) => {
+        oldStarted = resolve
+      })
+      const newLoading = new Promise((resolve) => {
+        newStarted = resolve
+      })
+      const key = `__nasti_wait_generation_${format}`
+      globalThis[key] = {
+        oldStarted,
+        newStarted,
+        oldGate: new Promise((resolve) => {
+          releaseOld = resolve
+        }),
+        newGate: new Promise((resolve) => {
+          releaseNew = resolve
+        }),
+      }
+      t.after(() => {
+        releaseOld()
+        releaseNew()
+        delete globalThis[key]
+      })
+      const { server, graph, write } = await fixture(t, create)
+      write('a.js', 'export { value } from "./b.js";')
+      write(
+        'b.js',
+        `
       const state = globalThis[${JSON.stringify(key)}];
       state.oldStarted();
       await state.oldGate;
       throw new Error("old evaluation failed");
       export const value = "old";
-    `)
-    const old = assert.rejects(server.ssrLoadModule('/a.js'), /old evaluation failed/)
-    await oldLoading // The old a -> b wait is still active.
-    write('a.js', `
+    `,
+      )
+      const old = assert.rejects(server.ssrLoadModule('/a.js'), /old evaluation failed/)
+      await oldLoading // The old a -> b wait is still active.
+      write(
+        'a.js',
+        `
       const state = globalThis[${JSON.stringify(key)}];
       state.newStarted();
       await state.newGate;
       export const value = "replacement";
-    `)
-    write('b.js', 'import { value } from "./a.js"; export const result = value;')
-    graph.invalidateModuleAndImporters(graph.getModuleByUrl('/b.js'))
-    let settled = false
-    const replacement = server.ssrLoadModule('/b.js').then((exports) => {
-      settled = true
-      return exports
-    })
-    await newLoading
-    assert.equal(settled, false, 'new b -> a is not a cycle with old a -> b')
-    releaseNew()
-    const exports = await replacement
-    assert.equal(exports.result, 'replacement')
-    releaseOld()
-    await old
-    assert.equal(await server.ssrLoadModule('/b.js'), exports)
-  })
+    `,
+      )
+      write('b.js', 'import { value } from "./a.js"; export const result = value;')
+      graph.invalidateModuleAndImporters(graph.getModuleByUrl('/b.js'))
+      let settled = false
+      const replacement = server.ssrLoadModule('/b.js').then((exports) => {
+        settled = true
+        return exports
+      })
+      await newLoading
+      assert.equal(settled, false, 'new b -> a is not a cycle with old a -> b')
+      releaseNew()
+      const exports = await replacement
+      assert.equal(exports.result, 'replacement')
+      releaseOld()
+      await old
+      assert.equal(await server.ssrLoadModule('/b.js'), exports)
+    },
+  )
 
   check('failed runner initialization is shared and can be retried', async (t) => {
     let attempts = 0
@@ -600,21 +758,27 @@ for (const [format, create] of [
   check('stale in-flight transforms cannot overwrite newer cache or edges', async (t) => {
     let started
     let release
-    const loading = new Promise((resolve) => { started = resolve })
+    const loading = new Promise((resolve) => {
+      started = resolve
+    })
     let first = true
     t.after(() => release?.())
     const { server, graph, root, write } = await fixture(t, create, {
-      plugins: [{
-        name: 'fixture:delayed-transform',
-        async transform(code, id) {
-          if (id === path.join(root, 'entry.js') && first) {
-            first = false
-            started()
-            await new Promise((resolve) => { release = resolve })
-          }
-          return code
+      plugins: [
+        {
+          name: 'fixture:delayed-transform',
+          async transform(code, id) {
+            if (id === path.join(root, 'entry.js') && first) {
+              first = false
+              started()
+              await new Promise((resolve) => {
+                release = resolve
+              })
+            }
+            return code
+          },
         },
-      }],
+      ],
     })
     const old = server.transformEnvironmentRequest('ssr', '/entry.js')
     await loading

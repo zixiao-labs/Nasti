@@ -39,7 +39,7 @@ export async function importStartCompiler(root: string): Promise<any> {
   if (pkg.version !== '1.173.1') {
     throw new Error(
       `[nasti:start] Expected @tanstack/start-plugin-core@1.173.1, received ${pkg.version}. ` +
-      'The native compiler host contract must be revalidated before upgrading.',
+        'The native compiler host contract must be revalidated before upgrading.',
     )
   }
   const routerManifest = new URL(resolve('@tanstack/router-plugin/package.json', manifest.href))
@@ -51,7 +51,9 @@ export async function importStartCompiler(root: string): Promise<any> {
     import(new URL('./dist/esm/start-compiler/host.js', manifest).href),
     import(new URL('./dist/esm/start-compiler/compiler.js', manifest).href),
     import(new URL('./dist/esm/core/code-splitter/compilers.js', routerManifest).href),
-    import(new URL('./dist/esm/core/code-splitter/plugins/framework-plugins.js', routerManifest).href),
+    import(
+      new URL('./dist/esm/core/code-splitter/plugins/framework-plugins.js', routerManifest).href
+    ),
     import(resolve('@babel/core', routerManifest.href)),
   ])
   const babel = babelModule.default ?? babelModule
@@ -65,17 +67,25 @@ export async function importStartCompiler(root: string): Promise<any> {
         // factory. Rename the local binding only; its imported runtime factory
         // remains createLazyFileRoute. Reuse upstream HMR/Refresh handling.
         const settings = {
-          filename: options.filename, configFile: false, babelrc: false,
+          filename: options.filename,
+          configFile: false,
+          babelrc: false,
           parserOpts: { plugins: ['typescript', 'jsx'] },
         }
         const ast = babel.parseSync(options.code, settings)
         let renamed = false
         babel.traverse(ast, {
           ImportDeclaration(importPath: any) {
-            if (!/^@tanstack\/(?:react|solid)-router$/.test(importPath.node.source.value) ||
-                importPath.scope.hasBinding('createFileRoute')) return
+            if (
+              !/^@tanstack\/(?:react|solid)-router$/.test(importPath.node.source.value) ||
+              importPath.scope.hasBinding('createFileRoute')
+            )
+              return
             for (const specifier of importPath.node.specifiers) {
-              if (specifier.type === 'ImportSpecifier' && specifier.imported.name === 'createLazyFileRoute') {
+              if (
+                specifier.type === 'ImportSpecifier' &&
+                specifier.imported.name === 'createLazyFileRoute'
+              ) {
                 importPath.scope.rename(specifier.local.name, 'createFileRoute')
                 renamed = true
               }
@@ -84,7 +94,10 @@ export async function importStartCompiler(root: string): Promise<any> {
         })
         if (renamed) {
           lazy = true
-          options = { ...options, code: babel.transformFromAstSync(ast, options.code, settings).code }
+          options = {
+            ...options,
+            code: babel.transformFromAstSync(ast, options.code, settings).code,
+          }
         }
       }
       const result = routes.compileCodeSplitReferenceRoute(options)

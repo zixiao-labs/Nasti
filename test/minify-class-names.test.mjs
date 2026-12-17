@@ -171,7 +171,12 @@ test('server consumer keeps its unminified default while client honours the obje
   const minify = { mangle: { keepNames: { class: true, function: false } } }
 
   const config = await resolveConfig(
-    { root, logLevel: 'silent', build: { minify }, environments: { ssr: { entry: 'src/main.ts' } } },
+    {
+      root,
+      logLevel: 'silent',
+      build: { minify },
+      environments: { ssr: { entry: 'src/main.ts' } },
+    },
     'build',
   )
 
@@ -220,7 +225,10 @@ test('CLI --keep-names and --mangle-props build a minify object', async (t) => {
 for (const command of ['build', 'electron-build']) {
   test(`CLI ${command} respects minify: false unless --minify is explicit`, async (t) => {
     const root = fixture(t)
-    fs.writeFileSync(path.join(root, 'nasti.config.ts'), 'export default { build: { minify: false } }\n')
+    fs.writeFileSync(
+      path.join(root, 'nasti.config.ts'),
+      'export default { build: { minify: false } }\n',
+    )
     if (command === 'electron-build') {
       fs.mkdirSync(path.join(root, 'src/electron'))
       fs.writeFileSync(path.join(root, 'src/electron/main.ts'), SOURCE)
@@ -259,7 +267,8 @@ function cliFixture(t) {
   return root
 }
 
-async function buildCode(t, buildOptions) {  const root = fixture(t)
+async function buildCode(t, buildOptions) {
+  const root = fixture(t)
   const result = await build({
     root,
     logLevel: 'silent',
@@ -290,7 +299,10 @@ function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nasti-minify-'))
   t.after(() => fs.rmSync(root, { recursive: true, force: true }))
   fs.mkdirSync(path.join(root, 'src'), { recursive: true })
-  fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ private: true, type: 'module' }))
+  fs.writeFileSync(
+    path.join(root, 'package.json'),
+    JSON.stringify({ private: true, type: 'module' }),
+  )
   fs.writeFileSync(
     path.join(root, 'index.html'),
     '<!doctype html><html><body><script type="module" src="/src/main.ts"></script></body></html>',

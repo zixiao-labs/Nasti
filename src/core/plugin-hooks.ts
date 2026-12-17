@@ -1,6 +1,11 @@
 import path from 'node:path'
 import picomatch from 'picomatch'
-import { code as codeExpression, exprInterpreter, id as idExpression, interpreter } from 'rolldown/filter'
+import {
+  code as codeExpression,
+  exprInterpreter,
+  id as idExpression,
+  interpreter,
+} from 'rolldown/filter'
 import type { NastiPlugin } from '../types.js'
 
 export type RolldownHookName =
@@ -94,10 +99,7 @@ export interface HookFilterContext {
 }
 
 /** Match Rolldown's hook filter form in Nasti's custom development pipeline. */
-export function pluginHookFilterMatches(
-  filter: unknown,
-  context: HookFilterContext,
-): boolean {
+export function pluginHookFilterMatches(filter: unknown, context: HookFilterContext): boolean {
   if (filter == null) return true
 
   if (Array.isArray(filter)) {
@@ -110,13 +112,17 @@ export function pluginHookFilterMatches(
     )
   }
   if (typeof filter !== 'object' || filter instanceof RegExp) {
-    throw new TypeError('[nasti] plugin hook filter must be an object or a Rolldown filter expression array')
+    throw new TypeError(
+      '[nasti] plugin hook filter must be an object or a Rolldown filter expression array',
+    )
   }
 
   const fields = filter as Record<string, unknown>
-  return matchesGeneralFilter(fields.id, idExpression, context) &&
+  return (
+    matchesGeneralFilter(fields.id, idExpression, context) &&
     matchesGeneralFilter(fields.code, codeExpression, context) &&
     matchesModuleTypeFilter(fields.moduleType, context.moduleType)
+  )
 }
 
 function matchesGeneralFilter(
@@ -126,20 +132,23 @@ function matchesGeneralFilter(
 ): boolean {
   if (filter === undefined) return true
 
-  const filterObject = isFilterObject(filter) ? filter as Record<string, unknown> : undefined
+  const filterObject = isFilterObject(filter) ? (filter as Record<string, unknown>) : undefined
   const include = filterObject ? filterObject.include : filter
   const exclude = filterObject?.exclude
 
   const matches = (pattern: unknown) => {
     if (typeof pattern !== 'string' && !(pattern instanceof RegExp)) {
-      throw new TypeError('[nasti] plugin hook filter patterns must be strings or regular expressions')
+      throw new TypeError(
+        '[nasti] plugin hook filter patterns must be strings or regular expressions',
+      )
     }
     let expressionPattern = pattern
     if (createExpression === idExpression && typeof pattern === 'string') {
       // Rolldown resolves relative globs from cwd and includes dotfiles.
-      const glob = pattern.startsWith('**') || path.isAbsolute(pattern)
-        ? pattern
-        : path.resolve(context.cwd ?? process.cwd(), pattern)
+      const glob =
+        pattern.startsWith('**') || path.isAbsolute(pattern)
+          ? pattern
+          : path.resolve(context.cwd ?? process.cwd(), pattern)
       expressionPattern = picomatch.makeRe(glob.split(path.sep).join('/'), { dot: true })
     }
     return exprInterpreter(
@@ -160,7 +169,9 @@ function matchesModuleTypeFilter(filter: unknown, moduleType: string | undefined
   if (filter === undefined) return true
   if (Array.isArray(filter)) return filter.includes(moduleType)
   if (typeof filter !== 'object' || filter === null) {
-    throw new TypeError('[nasti] plugin hook moduleType filter must be an array or an object with include')
+    throw new TypeError(
+      '[nasti] plugin hook moduleType filter must be an array or an object with include',
+    )
   }
 
   const include = (filter as { include?: unknown }).include
@@ -172,7 +183,12 @@ function matchesModuleTypeFilter(filter: unknown, moduleType: string | undefined
 }
 
 function isFilterObject(value: unknown): boolean {
-  return typeof value === 'object' && value !== null && !Array.isArray(value) && !(value instanceof RegExp)
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    !Array.isArray(value) &&
+    !(value instanceof RegExp)
+  )
 }
 
 function asArray<T>(value: T | T[] | undefined): T[] {

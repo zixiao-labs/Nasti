@@ -19,10 +19,7 @@ test('Electron Vue config resolves framework and nested renderer HTML', async ()
 
   const config = await resolveConfig({ root: fixtureRoot, target: 'electron' }, 'build')
   assert.equal(config.framework, 'vue')
-  assert.equal(
-    config.environments.client.html,
-    path.join(fixtureRoot, 'src/renderer/index.html'),
-  )
+  assert.equal(config.environments.client.html, path.join(fixtureRoot, 'src/renderer/index.html'))
 })
 
 test('Electron Vue production build emits file-relative renderer assets', async (t) => {

@@ -7,8 +7,10 @@ import { build, createServer } from '../dist/index.js'
 
 const require = createRequire(import.meta.url)
 const [count = 300, runs = 7] = process.argv.slice(2).map(Number)
-assert.ok([count, runs].every((n) => Number.isSafeInteger(n) && n > 0),
-  'Usage: pnpm benchmark:vue [sfc-count] [runs]')
+assert.ok(
+  [count, runs].every((n) => Number.isSafeInteger(n) && n > 0),
+  'Usage: pnpm benchmark:vue [sfc-count] [runs]',
+)
 
 const compilers = ['vue', 'vize']
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'nasti-vue-bench-')))
@@ -30,7 +32,11 @@ const scenarios = {
       for (const name of names) {
         const url = `/${name}.vue`
         assert.ok((await server.transformRequest(url))?.code.includes('export default'))
-        assert.ok((await server.transformRequest(`${url}?vue&type=style&index=0&lang.css`))?.code.includes('data-v-'))
+        assert.ok(
+          (await server.transformRequest(`${url}?vue&type=style&index=0&lang.css`))?.code.includes(
+            'data-v-',
+          ),
+        )
       }
       return performance.now() - start
     } finally {
@@ -41,14 +47,20 @@ const scenarios = {
     const start = performance.now()
     const { output } = await build(config(compiler))
     const elapsed = performance.now() - start
-    assert.ok(output.some((file) => file.fileName.endsWith('.css') && String(file.source).includes('data-v-')))
+    assert.ok(
+      output.some(
+        (file) => file.fileName.endsWith('.css') && String(file.source).includes('data-v-'),
+      ),
+    )
     return elapsed
   },
 }
 
 function writeComponents(sample) {
   for (const [i, name] of names.entries()) {
-    write(`${name}.vue`, `
+    write(
+      `${name}.vue`,
+      `
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 const count = ref<number>(0)
@@ -65,7 +77,8 @@ const rows = computed(() => Array.from({ length: 6 }, (_, id) => ({ id, value: i
 .panel { display: grid; gap: 0.5rem }
 .panel button:hover { background: #eee }
 </style>
-`)
+`,
+    )
   }
 }
 
@@ -83,16 +96,24 @@ try {
     fs.symlinkSync(target, link, 'junction')
   }
   write('package.json', JSON.stringify({ private: true, dependencies: { vue: '*' } }))
-  write('index.html', '<!doctype html><html><head></head><body><div id="app"></div><script type="module" src="/main.js"></script></body></html>')
-  write('main.js', [
-    "import { createApp, h } from 'vue'",
-    ...names.map((name) => `import ${name} from './${name}.vue'`),
-    `createApp({ render: () => [${names.join(',')}].map((component) => h(component)) }).mount('#app')`,
-  ].join('\n'))
+  write(
+    'index.html',
+    '<!doctype html><html><head></head><body><div id="app"></div><script type="module" src="/main.js"></script></body></html>',
+  )
+  write(
+    'main.js',
+    [
+      "import { createApp, h } from 'vue'",
+      ...names.map((name) => `import ${name} from './${name}.vue'`),
+      `createApp({ render: () => [${names.join(',')}].map((component) => h(component)) }).mount('#app')`,
+    ].join('\n'),
+  )
 
   console.log(`${os.cpus()[0].model}, ${process.platform}/${process.arch}, Node ${process.version}`)
   console.log(`${count} SFCs, ${runs} measured runs + 1 warm-up per compiler, no sourcemaps`)
-  console.log(`compiler-sfc ${require('@vue/compiler-sfc/package.json').version} vs Vize ${require('@vizejs/native/package.json').version}`)
+  console.log(
+    `compiler-sfc ${require('@vue/compiler-sfc/package.json').version} vs Vize ${require('@vizejs/native/package.json').version}`,
+  )
   for (const [phase, [scenario, measure]] of Object.entries(scenarios).entries()) {
     const samples = { vue: [], vize: [] }
     for (let i = 0; i <= runs; i++) {
@@ -104,8 +125,10 @@ try {
       }
     }
     const { vue, vize } = Object.fromEntries(compilers.map((name) => [name, stats(samples[name])]))
-    console.log(`${scenario}: compiler-sfc ${vue.median.toFixed(1)} ms (${vue.range}), ` +
-      `Vize ${vize.median.toFixed(1)} ms (${vize.range}), ${(vue.median / vize.median).toFixed(2)}× speedup`)
+    console.log(
+      `${scenario}: compiler-sfc ${vue.median.toFixed(1)} ms (${vue.range}), ` +
+        `Vize ${vize.median.toFixed(1)} ms (${vize.range}), ${(vue.median / vize.median).toFixed(2)}× speedup`,
+    )
   }
 } finally {
   fs.rmSync(root, { force: true, recursive: true })

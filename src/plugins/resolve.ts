@@ -15,9 +15,7 @@ export function resolvePlugin(
   const require = createRequire(path.resolve(config.root, 'package.json'))
 
   // 长 key 优先，避免 `@` 抢在 `@/utils` 之前
-  const aliasEntries = Object.entries(alias).sort(
-    ([a], [b]) => b.length - a.length,
-  )
+  const aliasEntries = Object.entries(alias).sort(([a], [b]) => b.length - a.length)
 
   // Vue：require.resolve('vue') 走 CJS 解析，命中 `main` 指向的「含编译器全量构建」。
   // 预编译 SFC 的应用只需 runtime，应指向 `module` 字段的 runtime-only esm-bundler 构建，

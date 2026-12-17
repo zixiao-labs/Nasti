@@ -11,11 +11,7 @@
 // 压缩器是 Lightning CSS（守卫导入，可选依赖）—— 这是相对 Vite 默认
 // （PostCSS 转换器 + Lightning 压缩器）的有意分歧：纯 Rust、依赖更小。
 // 不可用时回退到保守的正则压缩。
-import type {
-  EnvironmentCssMetadata,
-  EnvironmentCssModule,
-  ResolvedConfig,
-} from '../types.js'
+import type { EnvironmentCssMetadata, EnvironmentCssModule, ResolvedConfig } from '../types.js'
 import { createDebugger } from './debug.js'
 
 const debug = createDebugger('nasti:css')
@@ -51,9 +47,7 @@ export function createCssEngine(): CssEngine {
 
 export function getCssMetadata(engine: CssEngine): EnvironmentCssMetadata {
   return {
-    modules: Object.fromEntries(
-      [...engine.modules].map(([id, module]) => [id, { ...module }]),
-    ),
+    modules: Object.fromEntries([...engine.modules].map(([id, module]) => [id, { ...module }])),
     chunks: Object.fromEntries(
       [...engine.chunks].map(([fileName, chunk]) => [
         fileName,
@@ -117,12 +111,14 @@ export async function minifyCss(css: string, config: ResolvedConfig): Promise<st
 
 /** 保守的正则压缩：去注释、压空白。不做任何结构性变换。 */
 function fallbackMinify(css: string): string {
-  return css
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    // 仅折叠结构性标点周围的空白；不碰 + > ~ —— 它们在 calc()（`1 + 2`）
-    // 与选择器组合符里语义敏感，去空格会产出非法 CSS
-    .replace(/\s*([{}:;,])\s*/g, '$1')
-    .replace(/;}/g, '}')
-    .replace(/\s+/g, ' ')
-    .trim()
+  return (
+    css
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      // 仅折叠结构性标点周围的空白；不碰 + > ~ —— 它们在 calc()（`1 + 2`）
+      // 与选择器组合符里语义敏感，去空格会产出非法 CSS
+      .replace(/\s*([{}:;,])\s*/g, '$1')
+      .replace(/;}/g, '}')
+      .replace(/\s+/g, ' ')
+      .trim()
+  )
 }

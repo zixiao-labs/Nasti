@@ -8,18 +8,10 @@ import pc from 'picocolors'
 import type { EnvironmentInstance, ResolvedConfig } from '../types.js'
 import { PluginContainer } from '../core/plugin-container.js'
 import { ModuleGraph } from '../core/module-graph.js'
-import {
-  transformCode,
-  transformReactCode,
-  shouldTransform,
-} from '../core/transformer.js'
+import { transformCode, transformReactCode, shouldTransform } from '../core/transformer.js'
 import { processHtml } from '../plugins/html.js'
 import { readDevHtml } from './static.js'
-import {
-  loadEnv,
-  buildEnvDefine,
-  ssrDefineOverrides,
-} from '../core/env.js'
+import { loadEnv, buildEnvDefine, ssrDefineOverrides } from '../core/env.js'
 import { removeTimestampQuery } from '../core/url.js'
 import { isAssetFile } from '../plugins/assets.js'
 import {
@@ -62,7 +54,10 @@ export function getReactRefreshRuntimeEsm(includeBoundaryHelpers = false): strin
     cjsPath = path.join(path.dirname(pkgPath), 'cjs', 'react-refresh-runtime.development.js')
   } catch (err) {
     // 兜底：从 dist 向上找
-    cjsPath = path.resolve(__dirname_esm, '../../node_modules/react-refresh/cjs/react-refresh-runtime.development.js')
+    cjsPath = path.resolve(
+      __dirname_esm,
+      '../../node_modules/react-refresh/cjs/react-refresh-runtime.development.js',
+    )
     if (!fs.existsSync(cjsPath)) {
       const origMsg = err instanceof Error ? err.message : String(err)
       throw new Error(
@@ -281,12 +276,17 @@ export interface TransformMiddlewareContext {
 function replaceClientEnv(code: string, ctx: TransformMiddlewareContext): string {
   if (!code.includes('import.meta.env.')) return code
   const { config } = ctx
-  const define = ctx.envDefine ?? buildEnvDefine(
-    loadEnv(config.mode, config.root, config.envPrefix), config.mode, ssrDefineOverrides('client'),
-  )
+  const define =
+    ctx.envDefine ??
+    buildEnvDefine(
+      loadEnv(config.mode, config.root, config.envPrefix),
+      config.mode,
+      ssrDefineOverrides('client'),
+    )
   const masked = maskStringsAndComments(code)
   return code.replace(/\bimport\.meta\.env\.[\w$]+/g, (key, offset) =>
-    masked[offset] === 'i' ? define[key] ?? key : key)
+    masked[offset] === 'i' ? (define[key] ?? key) : key,
+  )
 }
 
 /** 主转译中间件 - 处理模块请求 */
@@ -325,10 +325,7 @@ export function transformMiddleware(ctx: TransformMiddlewareContext) {
 
     // 处理 HTML 请求
     if (url === '/' || url.endsWith('.html')) {
-      const html = await readDevHtml(
-        ctx.config.root,
-        ctx.config.environments.client?.html,
-      )
+      const html = await readDevHtml(ctx.config.root, ctx.config.environments.client?.html)
       if (html) {
         let processedHtml = html
 
@@ -366,10 +363,10 @@ export function transformMiddleware(ctx: TransformMiddlewareContext) {
           return
         }
       } catch (err: any) {
-        ctx.config.logger.error(
-          pc.red(`Transform error: ${url}\n`) + (err.stack ?? err.message),
-          { timestamp: true, error: err },
-        )
+        ctx.config.logger.error(pc.red(`Transform error: ${url}\n`) + (err.stack ?? err.message), {
+          timestamp: true,
+          error: err,
+        })
         res.statusCode = 500
         res.end(`Transform error: ${err.message}`)
         return
@@ -410,8 +407,12 @@ export async function transformRequest(
   // HMR 的时间戳只用于绕过浏览器缓存，不能创建新的模块图节点或 hot context。
   url = removeTimestampQuery(url)
   const cleanReqUrl = url.split(/[?#]/, 1)[0]
-  if (cleanReqUrl.includes('\0') || cleanReqUrl.split(/[/\\]/).includes('..') ||
-      isSensitiveDevPath(cleanReqUrl)) return null
+  if (
+    cleanReqUrl.includes('\0') ||
+    cleanReqUrl.split(/[/\\]/).includes('..') ||
+    isSensitiveDevPath(cleanReqUrl)
+  )
+    return null
 
   // 检查缓存
   const cached = moduleGraph.getModuleByUrl(url)
@@ -428,8 +429,12 @@ export async function transformRequest(
   if (cleanReqUrl.startsWith('/@modules/')) {
     const spec = cleanReqUrl.slice('/@modules/'.length)
     // Only bare package names and public plugin IDs, never paths or source text.
-    if (!/^[\w@~+-][\w@.~+:/-]*$/.test(spec) || /^(?:[a-z]|file|data|https?):/i.test(spec) ||
-        spec.split('/').some((part) => !part || part === '.')) return null
+    if (
+      !/^[\w@~+-][\w@.~+:/-]*$/.test(spec) ||
+      /^(?:[a-z]|file|data|https?):/i.test(spec) ||
+      spec.split('/').some((part) => !part || part === '.')
+    )
+      return null
     const ids = new URLSearchParams(rawQuery).getAll('id')
     if (ids.length > 1) return null
     const virtual = ids.length ? null : await loadVirtualModule(spec, ctx)
@@ -439,7 +444,8 @@ export async function transformRequest(
       mod.transformResult = virtual.result
       return virtual.result
     }
-    const resolved = virtual?.id ?? await resolveClientDependency(config.root, config.resolve, spec)
+    const resolved =
+      virtual?.id ?? (await resolveClientDependency(config.root, config.resolve, spec))
     let entry = resolved && resolveDevFile(resolved, config.root)
     if (ids.length) {
       // pnpm may select a different copy from a linked importer. An edge can
@@ -450,7 +456,12 @@ export async function transformRequest(
         entry = null
         for (const importer of cached?.importers ?? []) {
           if (!importer.file || !resolveDevFile(importer.file, config.root)) continue
-          const dependency = await resolveClientDependency(config.root, config.resolve, spec, importer.file)
+          const dependency = await resolveClientDependency(
+            config.root,
+            config.resolve,
+            spec,
+            importer.file,
+          )
           if (dependency && resolveDevFile(dependency, config.root) === requested) {
             entry = requested
             break
@@ -462,7 +473,13 @@ export async function transformRequest(
     const mod = await moduleGraph.ensureEntryFromUrl(url)
     moduleGraph.registerModule(mod, entry)
     const importedUrls = new Set<string>()
-    const code = rewriteImports(await bundlePackageAsEsm(entry, ctx), config, entry, importedUrls, moduleGraph)
+    const code = rewriteImports(
+      await bundlePackageAsEsm(entry, ctx),
+      config,
+      entry,
+      importedUrls,
+      moduleGraph,
+    )
     await moduleGraph.updateModuleInfo(mod, importedUrls, new Set(), false)
     const transformResult = { code }
     mod.transformResult = transformResult
@@ -550,7 +567,10 @@ export async function transformRequest(
   // 通过插件管道 transform
   const moduleType = loaded && typeof loaded !== 'string' ? loaded.moduleType : undefined
   const pluginResult = await pluginContainer.transform(
-    code, filePath, moduleType, () => mod.invalidationVersion === transformVersion,
+    code,
+    filePath,
+    moduleType,
+    () => mod.invalidationVersion === transformVersion,
   )
   if (pluginResult) {
     code = typeof pluginResult === 'string' ? pluginResult : pluginResult.code
@@ -565,11 +585,8 @@ export async function transformRequest(
   let wrappedWithRefresh = false
   if (config.framework === 'react') {
     const refreshEnabled =
-      (ctx.environment?.consumer ?? 'client') === 'client' &&
-      config.server.hmr !== false
-    const useRefresh = refreshEnabled && (
-      !!config.react.compiler || /\.[jt]sx$/.test(filePath)
-    )
+      (ctx.environment?.consumer ?? 'client') === 'client' && config.server.hmr !== false
+    const useRefresh = refreshEnabled && (!!config.react.compiler || /\.[jt]sx$/.test(filePath))
     const result = await transformReactCode(filePath, code, {
       react: config.react,
       consumer: ctx.environment?.consumer ?? 'client',
@@ -683,30 +700,48 @@ async function loadVirtualModule(
 
 /** 用 rolldown 将 node_modules 包打包为浏览器可用的 ESM（含 CJS→ESM 转换） */
 // Promise 缓存：同一入口文件只打包一次，防止并发重复打包
-const esmBundleCaches = new WeakMap<TransformMiddlewareContext, Map<string, { version: number; promise: Promise<string> }>>()
+const esmBundleCaches = new WeakMap<
+  TransformMiddlewareContext,
+  Map<string, { version: number; promise: Promise<string> }>
+>()
 
-async function bundlePackageAsEsm(entryFile: string, ctx: TransformMiddlewareContext): Promise<string> {
+async function bundlePackageAsEsm(
+  entryFile: string,
+  ctx: TransformMiddlewareContext,
+): Promise<string> {
   let cache = esmBundleCaches.get(ctx)
-  if (!cache) esmBundleCaches.set(ctx, cache = new Map())
-  const version = Math.max(0, ...[...(ctx.moduleGraph.getModulesByFile(entryFile) ?? [])]
-    .map((mod) => mod.invalidationVersion))
+  if (!cache) esmBundleCaches.set(ctx, (cache = new Map()))
+  const version = Math.max(
+    0,
+    ...[...(ctx.moduleGraph.getModulesByFile(entryFile) ?? [])].map(
+      (mod) => mod.invalidationVersion,
+    ),
+  )
   let entry = cache.get(entryFile)
   if (!entry || entry.version !== version) {
     entry = { version, promise: doBundlePackage(entryFile, ctx) }
     cache.set(entryFile, entry)
     const current = entry
-    entry.promise.catch(() => { if (cache!.get(entryFile) === current) cache!.delete(entryFile) })
+    entry.promise.catch(() => {
+      if (cache!.get(entryFile) === current) cache!.delete(entryFile)
+    })
   }
   return entry.promise
 }
 
-async function doBundlePackage(entryFile: string, ctx: TransformMiddlewareContext): Promise<string> {
+async function doBundlePackage(
+  entryFile: string,
+  ctx: TransformMiddlewareContext,
+): Promise<string> {
   const { config, environment } = ctx
   const root = config.root
   if (config.framework === 'svelte') {
     const packageRoot = findNearestPackageRoot(entryFile)
-    if (packageRoot && isUnderRoot(entryFile, path.join(packageRoot, 'src')) &&
-        JSON.parse(fs.readFileSync(path.join(packageRoot, 'package.json'), 'utf8')).name === 'svelte') {
+    if (
+      packageRoot &&
+      isUnderRoot(entryFile, path.join(packageRoot, 'src')) &&
+      JSON.parse(fs.readFileSync(path.join(packageRoot, 'package.json'), 'utf8')).name === 'svelte'
+    ) {
       // Svelte's public and internal entrypoints share private relative modules
       // (component context, effects, flags). Independent bundles duplicate those
       // singletons. Its runtime is native ESM: serve canonical source modules
@@ -732,40 +767,57 @@ async function doBundlePackage(entryFile: string, ctx: TransformMiddlewareContex
   if (!environment) throw new Error('[nasti] Dependency bundling requires a client environment')
   // Keep real Rolldown plugin contexts and hook metadata, but do not rerun
   // environment lifecycle hooks for every on-demand dependency bundle.
-  const plugins = orderPlugins(environment.plugins.map((plugin) =>
-    plugin.name === 'nasti:resolve' ? resolvePlugin(config, { nativeResolver: true }) : plugin))
+  const plugins = orderPlugins(
+    environment.plugins.map((plugin) =>
+      plugin.name === 'nasti:resolve' ? resolvePlugin(config, { nativeResolver: true }) : plugin,
+    ),
+  )
   const watchFiles = new Set<string>()
   const nativePlugins = toRolldownPlugins(
     plugins,
     environment as import('../core/environment.js').NastiEnvironment,
     (file) => watchFiles.add(path.resolve(root, file)),
-  )
-    .map((plugin: any) => {
-      const hook = plugin.resolveId
-      const handler = typeof hook === 'function' ? hook : hook?.handler
-      const resolveId = handler && async function (this: any, ...args: any[]) {
+  ).map((plugin: any) => {
+    const hook = plugin.resolveId
+    const handler = typeof hook === 'function' ? hook : hook?.handler
+    const resolveId =
+      handler &&
+      async function (this: any, ...args: any[]) {
         const result = await handler.apply(this, args)
         const id = typeof result === 'string' ? result : result?.id
         // An application alias imported by a package is still application
         // source: keep its browser module identity/HMR pipeline rather than
         // duplicating the router and its route tree inside a dependency bundle.
-        if (!args[2]?.isEntry && id && path.isAbsolute(id) &&
-            isUnderRoot(id, root) && !id.includes(`${path.sep}node_modules${path.sep}`)) {
-          return { ...(typeof result === 'object' ? result : {}), id: '/' + path.relative(root, id).replace(/\\/g, '/'), external: true }
+        if (
+          !args[2]?.isEntry &&
+          id &&
+          path.isAbsolute(id) &&
+          isUnderRoot(id, root) &&
+          !id.includes(`${path.sep}node_modules${path.sep}`)
+        ) {
+          return {
+            ...(typeof result === 'object' ? result : {}),
+            id: '/' + path.relative(root, id).replace(/\\/g, '/'),
+            external: true,
+          }
         }
         return result
       }
-      return {
-        name: plugin.name,
-        resolveId: hook && (typeof hook === 'function' ? resolveId : { ...hook, handler: resolveId }),
-        load: plugin.load,
-        transform: plugin.transform,
-        onLog: plugin.onLog,
-      }
-    })
-  const envDefine = ctx.envDefine ?? buildEnvDefine(
-    loadEnv(config.mode, root, config.envPrefix), config.mode, ssrDefineOverrides('client'),
-  )
+    return {
+      name: plugin.name,
+      resolveId: hook && (typeof hook === 'function' ? resolveId : { ...hook, handler: resolveId }),
+      load: plugin.load,
+      transform: plugin.transform,
+      onLog: plugin.onLog,
+    }
+  })
+  const envDefine =
+    ctx.envDefine ??
+    buildEnvDefine(
+      loadEnv(config.mode, root, config.envPrefix),
+      config.mode,
+      ssrDefineOverrides('client'),
+    )
 
   const bundle = await rolldown({
     onLog: withRolldownLogger(config, config.build.rolldownOptions).onLog,
@@ -792,17 +844,27 @@ async function doBundlePackage(entryFile: string, ctx: TransformMiddlewareContex
         name: 'nasti:client-dependency-external',
         async resolveId(source, importer) {
           if (isBuiltin(source)) {
-            throw new Error(`[nasti] Node builtin "${source}" cannot be imported by client dependency "${importer}"`)
+            throw new Error(
+              `[nasti] Node builtin "${source}" cannot be imported by client dependency "${importer}"`,
+            )
           }
           // Private # imports belong to the importing package and must be
           // resolved/compiled inside it, never sent to the browser as URLs.
-          if (!importer || source.startsWith('#') || source.startsWith('.') ||
-              path.isAbsolute(source) || source.startsWith('\0')) return null
+          if (
+            !importer ||
+            source.startsWith('#') ||
+            source.startsWith('.') ||
+            path.isAbsolute(source) ||
+            source.startsWith('\0')
+          )
+            return null
           const resolved = await resolveClientDependency(root, config.resolve, source, importer)
           if (!resolved) return null
           const rootResolved = await resolveClientDependency(root, config.resolve, source)
-          const id = rootResolved === resolved ? `/@modules/${source}`
-            : `/@modules/${source}?id=${encodeURIComponent(resolved)}`
+          const id =
+            rootResolved === resolved
+              ? `/@modules/${source}`
+              : `/@modules/${source}?id=${encodeURIComponent(resolved)}`
           return { id, external: true }
         },
       },
@@ -830,12 +892,21 @@ async function doBundlePackage(entryFile: string, ctx: TransformMiddlewareContex
   // 避免误匹配字符串内出现的 from "..." 导致 SyntaxError
   const externalBaseDir = path.dirname(entryFile)
   code = code
-    .replace(/^(import\b[^;'"]*?\bfrom\s+)(['"])([^'"./][^'"]*)(\2)/gm,
-      (_, prefix, q, spec) => prefix + quoteModuleUrl(externalSpecToModuleUrl(spec, externalBaseDir, root), q))
-    .replace(/^(export\b[^;'"]*?\bfrom\s+)(['"])([^'"./][^'"]*)(\2)/gm,
-      (_, prefix, q, spec) => prefix + quoteModuleUrl(externalSpecToModuleUrl(spec, externalBaseDir, root), q))
-    .replace(/^(import\s+)(['"])([^'"./][^'"]*)(\2)/gm,
-      (_, prefix, q, spec) => prefix + quoteModuleUrl(externalSpecToModuleUrl(spec, externalBaseDir, root), q))
+    .replace(
+      /^(import\b[^;'"]*?\bfrom\s+)(['"])([^'"./][^'"]*)(\2)/gm,
+      (_, prefix, q, spec) =>
+        prefix + quoteModuleUrl(externalSpecToModuleUrl(spec, externalBaseDir, root), q),
+    )
+    .replace(
+      /^(export\b[^;'"]*?\bfrom\s+)(['"])([^'"./][^'"]*)(\2)/gm,
+      (_, prefix, q, spec) =>
+        prefix + quoteModuleUrl(externalSpecToModuleUrl(spec, externalBaseDir, root), q),
+    )
+    .replace(
+      /^(import\s+)(['"])([^'"./][^'"]*)(\2)/gm,
+      (_, prefix, q, spec) =>
+        prefix + quoteModuleUrl(externalSpecToModuleUrl(spec, externalBaseDir, root), q),
+    )
 
   // CJS 外部 require 改写：
   // rolldown 将 CJS 的 require("pkg") 转为 __require("pkg")，在浏览器中抛异常。
@@ -864,7 +935,9 @@ function rewriteExternalRequires(code: string, baseDir: string, root: string): s
     const safe = pkg.replace(/[^a-zA-Z0-9_$]/g, '_')
     const url = pkg.startsWith('/@modules/') ? pkg : externalSpecToModuleUrl(pkg, baseDir, root)
     imports.push(`import * as __ns_${safe} from ${JSON.stringify(url)};`)
-    imports.push(`var __req_${safe} = "default" in __ns_${safe} ? __ns_${safe}["default"] : __ns_${safe};`)
+    imports.push(
+      `var __req_${safe} = "default" in __ns_${safe} ? __ns_${safe}["default"] : __ns_${safe};`,
+    )
     result = result.replaceAll(`__require("${pkg}")`, `__req_${safe}`)
     result = result.replaceAll(`__require('${pkg}')`, `__req_${safe}`)
   }
@@ -909,10 +982,8 @@ function rewriteImports(
   // Shader modules (and ?raw assets) contain source text in JS strings. Only
   // rewrite actual JS import/export syntax, never examples inside those strings.
   let masked = maskStringsAndComments(code)
-  code = code.replace(
-    /\bfrom\s+(['"])([^'"]+)\1/g,
-    (match, q: string, s: string, offset: number) =>
-      masked[offset] === 'f' ? `from ${quoteModuleUrl(transformSpec(s), q)}` : match,
+  code = code.replace(/\bfrom\s+(['"])([^'"]+)\1/g, (match, q: string, s: string, offset: number) =>
+    masked[offset] === 'f' ? `from ${quoteModuleUrl(transformSpec(s), q)}` : match,
   )
   masked = maskStringsAndComments(code)
   code = code.replace(
@@ -934,9 +1005,7 @@ function createModuleSpecifierResolver(
 ): (specifier: string) => string {
   const root = config.root
   const fileDir = path.dirname(filePath)
-  const aliasEntries = Object.entries(config.resolve.alias).sort(
-    ([a], [b]) => b.length - a.length,
-  )
+  const aliasEntries = Object.entries(config.resolve.alias).sort(([a], [b]) => b.length - a.length)
   const toServableUrl = (abs: string): string | null => {
     if (isUnderRoot(abs, root)) {
       return '/' + path.relative(root, abs).replace(/\\/g, '/')
@@ -954,7 +1023,7 @@ function createModuleSpecifierResolver(
   return (specifier: string): string => {
     if (specifier.startsWith('#')) {
       const resolved = resolveClientDependencySync(root, config.resolve, specifier, filePath)
-      return resolved ? toServableUrl(resolved) ?? specifier : specifier
+      return resolved ? (toServableUrl(resolved) ?? specifier) : specifier
     }
     // 解析时剥离 ?query / #hash（如 svg?url、json?import），回写时再附加到结果 URL
     const suffixMatch = specifier.match(/[?#].*$/)
@@ -975,7 +1044,10 @@ function createModuleSpecifierResolver(
 
     // 2) 相对路径
     if (baseSpec.startsWith('./') || baseSpec.startsWith('../')) {
-      const resolved = tryResolveDiskPath(path.resolve(fileDir, baseSpec), config.resolve.extensions)
+      const resolved = tryResolveDiskPath(
+        path.resolve(fileDir, baseSpec),
+        config.resolve.extensions,
+      )
       const url = resolved ? toServableUrl(resolved) : null
       return url ? url + suffix : specifier
     }
@@ -987,7 +1059,10 @@ function createModuleSpecifierResolver(
       const absolute = tryResolveDiskPath(baseSpec, config.resolve.extensions)
       const absoluteUrl = absolute ? toServableUrl(absolute) : null
       if (absoluteUrl) return absoluteUrl + suffix
-      const resolved = tryResolveDiskPath(path.join(root, baseSpec.replace(/^\//, '')), config.resolve.extensions)
+      const resolved = tryResolveDiskPath(
+        path.join(root, baseSpec.replace(/^\//, '')),
+        config.resolve.extensions,
+      )
       const url = resolved ? toServableUrl(resolved) : null
       return url ? url + suffix : specifier
     }
@@ -1044,7 +1119,8 @@ function rewriteHotAcceptDeps(
         }
         if (code[cursor] === '/' && code[cursor + 1] === '*') {
           cursor += 2
-          while (cursor < code.length && !(code[cursor] === '*' && code[cursor + 1] === '/')) cursor++
+          while (cursor < code.length && !(code[cursor] === '*' && code[cursor + 1] === '/'))
+            cursor++
           cursor += 2
           continue
         }
@@ -1054,7 +1130,11 @@ function rewriteHotAcceptDeps(
     skipTrivia()
     const first = code[cursor]
 
-    if (!first || first === ')' || (first !== '[' && first !== "'" && first !== '"' && first !== '`')) {
+    if (
+      !first ||
+      first === ')' ||
+      (first !== '[' && first !== "'" && first !== '"' && first !== '`')
+    ) {
       isSelfAccepting = true
       continue
     }
@@ -1316,7 +1396,10 @@ function resolveNodeModuleEntry(root: string, moduleName: string): string | null
   let dir = root
   for (;;) {
     const candidate = path.join(dir, 'node_modules', pkgName)
-    if (fs.existsSync(candidate)) { pkgDir = candidate; break }
+    if (fs.existsSync(candidate)) {
+      pkgDir = candidate
+      break
+    }
     const parent = path.dirname(dir)
     if (parent === dir) break
     dir = parent
@@ -1326,7 +1409,11 @@ function resolveNodeModuleEntry(root: string, moduleName: string): string | null
   const pkgJsonPath = path.join(pkgDir, 'package.json')
   if (!fs.existsSync(pkgJsonPath)) return null
   let pkg: Record<string, any>
-  try { pkg = JSON.parse(fs.readFileSync(pkgJsonPath, 'utf-8')) } catch { return null }
+  try {
+    pkg = JSON.parse(fs.readFileSync(pkgJsonPath, 'utf-8'))
+  } catch {
+    return null
+  }
 
   // 优先使用 exports 字段（ESM-aware 条件解析）
   if (pkg.exports) {
@@ -1416,8 +1503,13 @@ function resolveExportValue(value: any, pkgDir: string): string | null {
 function resolveUrlToFile(url: string, root: string): string | null {
   // 去除 query / hash，避免污染文件系统路径解析
   const cleanUrl = url.split(/[?#]/)[0]
-  if (cleanUrl.startsWith('/@modules/') || cleanUrl.includes('\0') ||
-      cleanUrl.split(/[/\\]/).includes('..') || isSensitiveDevPath(cleanUrl)) return null
+  if (
+    cleanUrl.startsWith('/@modules/') ||
+    cleanUrl.includes('\0') ||
+    cleanUrl.split(/[/\\]/).includes('..') ||
+    isSensitiveDevPath(cleanUrl)
+  )
+    return null
 
   // /@fs/<abs>：workspace / file: 包在 root 外的源文件（Vite 兼容）
   if (cleanUrl.startsWith('/@fs/')) {
@@ -1438,10 +1530,7 @@ function resolveUrlToFile(url: string, root: string): string | null {
   return resolved && resolveDevFile(resolved, root)
 }
 
-function isModuleRequest(
-  url: string,
-  destination?: string | string[],
-): boolean {
+function isModuleRequest(url: string, destination?: string | string[]): boolean {
   const cleanUrl = url.split(/[?#]/)[0]
   if (/\.(ts|tsx|jsx|js|mjs|vue|svelte|css|json)$/.test(cleanUrl)) return true
   if (cleanUrl.endsWith('.wgsl')) {

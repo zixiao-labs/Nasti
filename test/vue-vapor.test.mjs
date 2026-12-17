@@ -8,8 +8,7 @@ import { spawnSync } from 'node:child_process'
 import { version as compilerVersion } from '@vue/compiler-sfc'
 import { createServer } from '../dist/index.js'
 
-const VAPOR_BETA_WARNING =
-  `Vapor is currently a beta feature in Vue and may contain bugs; the current beta version is v${compilerVersion}.`
+const VAPOR_BETA_WARNING = `Vapor is currently a beta feature in Vue and may contain bugs; the current beta version is v${compilerVersion}.`
 
 const MISMATCHED_RUNTIME_VERSION = '3.6.0-rc.18'
 const VAPOR_VERSION_WARNING =
@@ -104,14 +103,22 @@ test('Vue Vapor Mode compiles script setup vapor SFCs and emits beta warnings', 
 test('Vue Vapor beta notice is printed once on stdout, not stderr', (t) => {
   const root = createFixture(t, 'nasti-vapor-stdout-')
   fs.writeFileSync(path.join(root, 'src/App.vue'), '<template vapor><p>Beta</p></template>')
-  const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
+  const result = spawnSync(
+    process.execPath,
+    [
+      '--input-type=module',
+      '-e',
+      `
     import { createServer } from ${JSON.stringify(new URL('../dist/index.js', import.meta.url).href)};
     const server = await createServer({ root: ${JSON.stringify(root)}, framework: 'vue', logLevel: 'warn' });
     try {
       await server.transformRequest('/src/App.vue');
       await server.transformRequest('/src/App.vue?t=2');
     } finally { await server.close(); }
-  `], { encoding: 'utf8', timeout: 10000 })
+  `,
+    ],
+    { encoding: 'utf8', timeout: 10000 },
+  )
   assert.equal(result.status, 0, result.stderr)
   assert.equal(result.stdout.split(VAPOR_BETA_WARNING).length - 1, 1)
   assert.ok(!result.stderr.includes(VAPOR_BETA_WARNING))

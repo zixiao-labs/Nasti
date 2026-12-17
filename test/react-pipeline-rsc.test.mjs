@@ -10,7 +10,11 @@ const REACT_EXTERNAL = [/^react(?:\/|$)/, /^react-compiler-runtime$/, /^react-se
 
 test('React pipeline keeps legacy plugin transform ordering', async (t) => {
   const root = fixture(t)
-  write(root, 'index.html', '<div id="app"></div><script type="module" src="/src/main.tsx"></script>\n')
+  write(
+    root,
+    'index.html',
+    '<div id="app"></div><script type="module" src="/src/main.tsx"></script>\n',
+  )
   write(
     root,
     'src/main.tsx',
@@ -22,12 +26,14 @@ test('React pipeline keeps legacy plugin transform ordering', async (t) => {
     root,
     framework: 'react',
     logLevel: 'silent',
-    plugins: [{
-      name: 'legacy-source-observer',
-      transform(code, id) {
-        if (id.endsWith('/src/main.tsx')) buildInput = code
+    plugins: [
+      {
+        name: 'legacy-source-observer',
+        transform(code, id) {
+          if (id.endsWith('/src/main.tsx')) buildInput = code
+        },
       },
-    }],
+    ],
     build: {
       outDir: 'dist-build',
       minify: false,
@@ -42,12 +48,14 @@ test('React pipeline keeps legacy plugin transform ordering', async (t) => {
     root,
     framework: 'react',
     logLevel: 'silent',
-    plugins: [{
-      name: 'legacy-source-observer',
-      transform(code, id) {
-        if (id.endsWith('/src/main.tsx')) devInput = code
+    plugins: [
+      {
+        name: 'legacy-source-observer',
+        transform(code, id) {
+          if (id.endsWith('/src/main.tsx')) devInput = code
+        },
       },
-    }],
+    ],
   })
   t.after(() => server.close())
   const transformed = await server.transformRequest('/src/main.tsx')
@@ -98,11 +106,15 @@ test('native React Compiler only optimizes client consumers', async (t) => {
 test('native React Compiler skips files outside the transform extensions', async (t) => {
   const root = fixture(t)
   write(root, 'index.html', '<script type="module" src="/src/plain.js"></script>\n')
-  write(root, 'src/plain.js', [
-    'import { useState } from "react";',
-    'export function App() { const [count] = useState(0); return count }',
-    '',
-  ].join('\n'))
+  write(
+    root,
+    'src/plain.js',
+    [
+      'import { useState } from "react";',
+      'export function App() { const [count] = useState(0); return count }',
+      '',
+    ].join('\n'),
+  )
 
   const result = await build({
     root,
@@ -122,34 +134,47 @@ test('native React Compiler skips files outside the transform extensions', async
 
 test('RSC generator emits client/server proxies and an inspectable manifest', async (t) => {
   const root = fixture(t)
-  write(root, 'src/main.tsx', [
-    'import Button, { label } from "./Button";',
-    'import { save } from "./actions";',
-    'export { Button, label, save };',
-    '',
-  ].join('\n'))
-  write(root, 'src/Button.tsx', [
-    '"use client";',
-    'export const label = "interactive";',
-    'export default function Button() { return <button>{label}</button> }',
-    '',
-  ].join('\n'))
-  write(root, 'src/actions.ts', [
-    '"use server";',
-    'const serverSecret = "SERVER_ONLY";',
-    'export async function save(value: string) { return serverSecret + value }',
-    '',
-  ].join('\n'))
-  write(root, 'src/rsc.tsx', [
-    'import Button from "./Button";',
-    'import { save } from "./actions";',
-    'export function Page() { return <Button action={save} /> }',
-    '',
-  ].join('\n'))
-  write(root, 'src/handheld.ts', [
-    'export { save } from "./actions";',
-    '',
-  ].join('\n'))
+  write(
+    root,
+    'src/main.tsx',
+    [
+      'import Button, { label } from "./Button";',
+      'import { save } from "./actions";',
+      'export { Button, label, save };',
+      '',
+    ].join('\n'),
+  )
+  write(
+    root,
+    'src/Button.tsx',
+    [
+      '"use client";',
+      'export const label = "interactive";',
+      'export default function Button() { return <button>{label}</button> }',
+      '',
+    ].join('\n'),
+  )
+  write(
+    root,
+    'src/actions.ts',
+    [
+      '"use server";',
+      'const serverSecret = "SERVER_ONLY";',
+      'export async function save(value: string) { return serverSecret + value }',
+      '',
+    ].join('\n'),
+  )
+  write(
+    root,
+    'src/rsc.tsx',
+    [
+      'import Button from "./Button";',
+      'import { save } from "./actions";',
+      'export function Page() { return <Button action={save} /> }',
+      '',
+    ].join('\n'),
+  )
+  write(root, 'src/handheld.ts', ['export { save } from "./actions";', ''].join('\n'))
 
   const result = await build({
     root,
@@ -190,11 +215,7 @@ test('RSC generator emits client/server proxies and an inspectable manifest', as
 
 test('React SSR runner falls back to TypeScript transform outside the React filter', async (t) => {
   const root = fixture(t)
-  write(root, 'src/entry.ts', [
-    'const answer: number = 42;',
-    'export { answer };',
-    '',
-  ].join('\n'))
+  write(root, 'src/entry.ts', ['const answer: number = 42;', 'export { answer };', ''].join('\n'))
 
   const server = await createServer({
     root,

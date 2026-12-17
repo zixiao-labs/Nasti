@@ -7,7 +7,8 @@ type VizeNative = typeof import('@vizejs/native')
 
 const VIZE_PACKAGE = '@vizejs/native'
 const VIZE_INSTALL = `Install it in the consuming project: npm install -D --save-exact ${VIZE_PACKAGE}@0.878.0`
-const VIZE_BETA_WARNING = '[nasti:vue] The Vize compiler is in beta and is not recommended for production.'
+const VIZE_BETA_WARNING =
+  '[nasti:vue] The Vize compiler is in beta and is not recommended for production.'
 
 export function createVizeCompiler(
   config: ResolvedConfig,
@@ -20,35 +21,56 @@ export function createVizeCompiler(
 
   return (source: string, filename: string, scopeId: string, sourceMap: boolean) => {
     const unsupported = (detail: string): never => {
-      throw new Error(`[nasti:vue] Vize beta does not support ${detail} in ${filename}. Use vue.compiler: 'vue' in "${environmentName}".`)
+      throw new Error(
+        `[nasti:vue] Vize beta does not support ${detail} in ${filename}. Use vue.compiler: 'vue' in "${environmentName}".`,
+      )
     }
     if (config.environments[environmentName]?.consumer !== 'client') {
       unsupported('server environments')
     }
     if (options.features?.vapor) unsupported('vue.features.vapor')
-    for (const key of ['parse', 'script', 'template', 'style', 'transformTemplate', 'transformStyle'] as const) {
+    for (const key of [
+      'parse',
+      'script',
+      'template',
+      'style',
+      'transformTemplate',
+      'transformStyle',
+    ] as const) {
       if (options[key] != null) unsupported(`vue.${key}`)
     }
 
     if (!native) {
       const [major, minor] = process.versions.node.split('.').map(Number)
       if (major < 22 || (major === 22 && minor < 12)) {
-        throw new Error("[nasti:vue] The Vize beta requires Node.js 22.12 or later. Use vue.compiler: 'vue' to stay on Node.js 20.")
+        throw new Error(
+          "[nasti:vue] The Vize beta requires Node.js 22.12 or later. Use vue.compiler: 'vue' to stay on Node.js 20.",
+        )
       }
       try {
         const binding = requireFromRoot(VIZE_PACKAGE) as VizeNative
-        if (![binding.parseSfc, binding.compileSfc, binding.scopeViteCssForPipeline,
-          binding.transformViteCssVarsForPipeline].every((api) => typeof api === 'function')) {
+        if (
+          ![
+            binding.parseSfc,
+            binding.compileSfc,
+            binding.scopeViteCssForPipeline,
+            binding.transformViteCssVarsForPipeline,
+          ].every((api) => typeof api === 'function')
+        ) {
           throw new Error('Incompatible Vize native API')
         }
         native = binding
       } catch (cause) {
-        throw new Error(`[nasti:vue] Unable to load ${VIZE_PACKAGE} for the Vize beta. ${VIZE_INSTALL}`, { cause })
+        throw new Error(
+          `[nasti:vue] Unable to load ${VIZE_PACKAGE} for the Vize beta. ${VIZE_INSTALL}`,
+          { cause },
+        )
       }
     }
 
     config.logger.warnOnce(VIZE_BETA_WARNING)
-    const { parseSfc, compileSfc, scopeViteCssForPipeline, transformViteCssVarsForPipeline } = native
+    const { parseSfc, compileSfc, scopeViteCssForPipeline, transformViteCssVarsForPipeline } =
+      native
     const parsed = parseSfc(source, { filename, includeAttrs: true })
     const scripts = [parsed.script, parsed.scriptSetup]
     const blocks = [parsed.template, ...scripts, ...parsed.styles]
@@ -59,11 +81,13 @@ export function createVizeCompiler(
       unsupported('Vapor SFCs')
     }
     if (parsed.customBlocks.length) unsupported('custom SFC blocks')
-    if (parsed.template?.lang && parsed.template.lang !== 'html') unsupported('template preprocessors')
+    if (parsed.template?.lang && parsed.template.lang !== 'html')
+      unsupported('template preprocessors')
     if (scripts.some((script) => script?.lang && !['js', 'ts'].includes(script.lang))) {
       unsupported('script languages other than JS and TS')
     }
-    if (parsed.styles.some((style) => style.lang && style.lang !== 'css')) unsupported('CSS preprocessors')
+    if (parsed.styles.some((style) => style.lang && style.lang !== 'css'))
+      unsupported('CSS preprocessors')
     if (parsed.styles.some((style) => style.attrs?.some(({ name }) => name === 'module'))) {
       unsupported('CSS Modules')
     }
@@ -77,7 +101,9 @@ export function createVizeCompiler(
       templateSourceMap: sourceMap,
     })
     if (compiled.errors.length) {
-      throw new Error(`[nasti:vue] Vize compilation failed in ${filename}:\n${compiled.errors.join('\n')}`)
+      throw new Error(
+        `[nasti:vue] Vize compilation failed in ${filename}:\n${compiled.errors.join('\n')}`,
+      )
     }
     for (const warning of compiled.warnings) {
       config.logger.warnOnce(`[nasti:vue] Vize warning in ${filename}: ${warning}`)
@@ -89,7 +115,9 @@ export function createVizeCompiler(
       return transformViteCssVarsForPipeline(css, scopeId, isProd ? filename : undefined)
     })
     return {
-      code: code + (compiled.hasScoped ? `\n${component}.__scopeId = ${JSON.stringify(scopeId)}\n` : ''),
+      code:
+        code +
+        (compiled.hasScoped ? `\n${component}.__scopeId = ${JSON.stringify(scopeId)}\n` : ''),
       component,
       styles,
       map: compiled.map,
@@ -105,7 +133,10 @@ function bindComponent(compiled: SfcCompileResultNapi, filename: string) {
   }
   const component = '__sfc__'
   if (shape?.hasNamedRenderExport && !shape.hasDefaultExport) {
-    return { code: `${code}\nconst ${component} = { render }\nexport default ${component}\n`, component }
+    return {
+      code: `${code}\nconst ${component} = { render }\nexport default ${component}\n`,
+      component,
+    }
   }
   if (shape?.defaultExportStart != null && shape.defaultExportKeywordEnd != null) {
     // Vize returns UTF-8 byte offsets; use UTF-16 offsets for slicing JS strings.
@@ -118,5 +149,7 @@ function bindComponent(compiled: SfcCompileResultNapi, filename: string) {
       return { code: `${bound}\nexport default ${component}\n`, component }
     }
   }
-  throw new Error(`[nasti:vue] Vize returned an unsupported component export in ${filename}. Use vue.compiler: 'vue'.`)
+  throw new Error(
+    `[nasti:vue] Vize returned an unsupported component export in ${filename}. Use vue.compiler: 'vue'.`,
+  )
 }

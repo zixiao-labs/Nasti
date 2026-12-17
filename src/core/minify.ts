@@ -27,9 +27,7 @@ export function isMinifyEnabled(minify: MinifyOption | undefined): boolean {
  *   其中 `mangle.keepNames.class` 控制类名是否参与最小化，
  *   `mangle.mangleProps` 是 Rolldown 1.2.6 / OXC 0.147 新增的属性名最小化。
  */
-export function resolveMinifyOption(
-  minify: MinifyOption | undefined,
-): ResolvedMinifyOption {
+export function resolveMinifyOption(minify: MinifyOption | undefined): ResolvedMinifyOption {
   if (minify === undefined) return false
   if (minify === 'oxc') return true
   return minify

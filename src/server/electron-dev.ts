@@ -15,7 +15,11 @@ import chokidar from 'chokidar'
 import pc from 'picocolors'
 import type { NastiConfig, ResolvedConfig } from '../types.js'
 import { resolveConfig } from '../config/index.js'
-import { assertElectronVersion, detectInstalledElectron, normalizePreload } from '../build/electron.js'
+import {
+  assertElectronVersion,
+  detectInstalledElectron,
+  normalizePreload,
+} from '../build/electron.js'
 import { bundleElectronNode } from '../build/electron-node.js'
 
 export interface ElectronDevOptions extends NastiConfig {
@@ -66,7 +70,8 @@ export async function startElectronDev(inlineConfig: ElectronDevOptions = {}): P
       outFile: builtMainFile,
       format: config.electron.mainFormat,
       devUrl,
-    })) files.add(file)
+    }))
+      files.add(file)
     for (const entry of preloadEntries) {
       if (!fs.existsSync(entry)) continue
       const base = path.basename(entry).replace(/\.[^.]+$/, '')
@@ -75,7 +80,8 @@ export async function startElectronDev(inlineConfig: ElectronDevOptions = {}): P
         outFile: out,
         format: config.electron.preloadFormat,
         devUrl,
-      })) files.add(file)
+      }))
+        files.add(file)
     }
     watchTargets = [...files]
   }
@@ -124,15 +130,21 @@ export async function startElectronDev(inlineConfig: ElectronDevOptions = {}): P
   if (config.electron.autoRestart) {
     let watched = new Set(watchTargets)
     let rebuildFailed = false
-    const ignoredDirs = [stageDir, path.resolve(config.root, config.build.outDir), path.join(config.root, '.git')]
+    const ignoredDirs = [
+      stageDir,
+      path.resolve(config.root, config.build.outDir),
+      path.join(config.root, '.git'),
+    ]
     // root 只用于失败后的源码恢复；正常编辑仅响应当前主/preload 依赖图，
     // renderer HMR 不会因此触发 Electron 重启。避免扫描依赖树和自生成的输出。
     const watcher = chokidar.watch([config.root, ...watchTargets], {
       ignoreInitial: true,
       ignored(file) {
         const absolute = path.resolve(file)
-        return ignoredDirs.some((dir) => absolute === dir || absolute.startsWith(dir + path.sep)) ||
+        return (
+          ignoredDirs.some((dir) => absolute === dir || absolute.startsWith(dir + path.sep)) ||
           (absolute.split(path.sep).includes('node_modules') && !watched.has(absolute))
+        )
       },
     })
     // 旧实现：重启进行中就 return，丢弃变更。场景：改主进程后立刻改 preload
@@ -168,8 +180,9 @@ export async function startElectronDev(inlineConfig: ElectronDevOptions = {}): P
             const next = new Set(watchTargets)
             const added = [...next].filter((file) => !watched.has(file))
             // root 已覆盖的路径保留目录监听，才能从新 import 缺文件的错误中恢复。
-            const removed = [...watched].filter((file) =>
-              !next.has(file) && !file.startsWith(config.root + path.sep))
+            const removed = [...watched].filter(
+              (file) => !next.has(file) && !file.startsWith(config.root + path.sep),
+            )
             watched = next
             watcher.add(added)
             await watcher.unwatch(removed)

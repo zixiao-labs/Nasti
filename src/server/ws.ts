@@ -37,7 +37,8 @@ export function createWebSocketServer(
     send(payload: HmrPayload) {
       const data = JSON.stringify(payload)
       for (const client of clients) {
-        if (client.readyState === 1) { // WebSocket.OPEN
+        if (client.readyState === 1) {
+          // WebSocket.OPEN
           client.send(data)
         }
       }

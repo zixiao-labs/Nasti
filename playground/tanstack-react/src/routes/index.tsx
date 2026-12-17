@@ -20,8 +20,12 @@ function Home() {
     <main>
       <h1>{sharedLabel}</h1>
       <p id="server-value">{value}</p>
-      <button id="counter" onClick={() => setCount(count + 1)}>Count {count}</button>
-      <button id="rpc" onClick={async () => setResult(await postServer())}>Run server function</button>
+      <button id="counter" onClick={() => setCount(count + 1)}>
+        Count {count}
+      </button>
+      <button id="rpc" onClick={async () => setResult(await postServer())}>
+        Run server function
+      </button>
       <p id="rpc-result">{result}</p>
       <Link to="/about">About</Link>
     </main>

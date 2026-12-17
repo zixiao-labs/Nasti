@@ -41,9 +41,15 @@ test('stdout warnings preserve warning severity, deduplication and logLevel', ()
     logger.warnOnce('BETA_NOTICE', { stream: 'stdout' })
     logger.warnOnce('BETA_NOTICE', { stream: 'stdout' })
     logger.warn('NORMAL_WARNING')
-    assert.deepEqual(logs, level === 'info' || level === 'warn'
-      ? [['info', 'BETA_NOTICE'], ['warn', 'NORMAL_WARNING']]
-      : [])
+    assert.deepEqual(
+      logs,
+      level === 'info' || level === 'warn'
+        ? [
+            ['info', 'BETA_NOTICE'],
+            ['warn', 'NORMAL_WARNING'],
+          ]
+        : [],
+    )
     assert.equal(logger.hasWarned, true)
   }
 })
@@ -53,13 +59,20 @@ for (const level of ['info', 'warn', 'error', 'silent']) {
     const { logs, logger } = capture(level)
     const rawWarn = t.mock.method(console, 'warn', () => {})
     await build({
-      root: fixture(t), logLevel: level, customLogger: logger,
-      build: { minify: false }, plugins: [diagnosticPlugin],
+      root: fixture(t),
+      logLevel: level,
+      customLogger: logger,
+      build: { minify: false },
+      plugins: [diagnosticPlugin],
     })
-    assert.equal(logs.some(([type, message]) => type === 'warn' && message.includes('FIXTURE_WARN')),
-      level === 'info' || level === 'warn')
-    assert.equal(logs.some(([type, message]) => type === 'info' && message.includes('FIXTURE_INFO')),
-      level === 'info')
+    assert.equal(
+      logs.some(([type, message]) => type === 'warn' && message.includes('FIXTURE_WARN')),
+      level === 'info' || level === 'warn',
+    )
+    assert.equal(
+      logs.some(([type, message]) => type === 'info' && message.includes('FIXTURE_INFO')),
+      level === 'info',
+    )
     assert.equal(rawWarn.mock.callCount(), 0, 'no bypass through Rolldown console.warn')
   })
 }
@@ -69,29 +82,43 @@ test('Rolldown preserves user onLog → onwarn fallback order and fatal escalati
   const { logs, logger } = capture('warn')
   const calls = []
   await build({
-    root, logLevel: 'warn', customLogger: logger, plugins: [diagnosticPlugin],
-    build: { rolldownOptions: {
-      onLog(level, log, fallback) {
-        if (log.message !== 'FIXTURE_WARN') return
-        calls.push('onLog')
-        fallback(level, log)
+    root,
+    logLevel: 'warn',
+    customLogger: logger,
+    plugins: [diagnosticPlugin],
+    build: {
+      rolldownOptions: {
+        onLog(level, log, fallback) {
+          if (log.message !== 'FIXTURE_WARN') return
+          calls.push('onLog')
+          fallback(level, log)
+        },
+        onwarn(log, fallback) {
+          calls.push('onwarn')
+          fallback(() => ({ ...log, message: 'FORWARDED_WARNING' }))
+        },
       },
-      onwarn(log, fallback) {
-        calls.push('onwarn')
-        fallback(() => ({ ...log, message: 'FORWARDED_WARNING' }))
-      },
-    } },
+    },
   })
   assert.deepEqual(calls, ['onLog', 'onwarn'])
-  assert.ok(logs.some(([type, message]) => type === 'warn' && message.includes('FORWARDED_WARNING')))
-  await assert.rejects(build({
-    root, logLevel: 'silent', plugins: [diagnosticPlugin],
-    build: { rolldownOptions: {
-      onLog(_level, log, fallback) {
-        if (log.message === 'FIXTURE_WARN') fallback('error', log)
+  assert.ok(
+    logs.some(([type, message]) => type === 'warn' && message.includes('FORWARDED_WARNING')),
+  )
+  await assert.rejects(
+    build({
+      root,
+      logLevel: 'silent',
+      plugins: [diagnosticPlugin],
+      build: {
+        rolldownOptions: {
+          onLog(_level, log, fallback) {
+            if (log.message === 'FIXTURE_WARN') fallback('error', log)
+          },
+        },
       },
-    } },
-  }), /FIXTURE_WARN/)
+    }),
+    /FIXTURE_WARN/,
+  )
 })
 
 test('chunk-size warnings describe minified builds only', async (t) => {
@@ -99,10 +126,15 @@ test('chunk-size warnings describe minified builds only', async (t) => {
   for (const minify of [false, true]) {
     const { logs, logger } = capture('warn')
     await build({
-      root, logLevel: 'warn', customLogger: logger,
+      root,
+      logLevel: 'warn',
+      customLogger: logger,
       build: { minify, chunkSizeWarningLimit: 0.001 },
     })
-    assert.equal(logs.some(([, message]) => message.includes('Some chunks are larger')), minify)
+    assert.equal(
+      logs.some(([, message]) => message.includes('Some chunks are larger')),
+      minify,
+    )
     if (minify) {
       const warning = logs.find(([, message]) => message.includes('Some chunks are larger'))[1]
       assert.match(warning, /build\.rolldownOptions\.output\.codeSplitting/)

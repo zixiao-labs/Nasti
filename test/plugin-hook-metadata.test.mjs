@@ -26,18 +26,29 @@ async function createPluginContainer(t, plugins) {
 
 test('native builds honor explicit plugin dependencies', async (t) => {
   const root = createFixture(t, 'nasti-build-hook-dependencies-')
-  fs.writeFileSync(path.join(root, 'index.html'), '<script type="module" src="/src/main.js"></script>')
+  fs.writeFileSync(
+    path.join(root, 'index.html'),
+    '<script type="module" src="/src/main.js"></script>',
+  )
   fs.writeFileSync(path.join(root, 'src/main.js'), 'console.log("ordered")')
   const seen = []
   await build({
-    root, logLevel: 'silent',
+    root,
+    logLevel: 'silent',
     plugins: [
-      { name: 'fixture:after', transform(_code, id) {
-        if (id.endsWith('/src/main.js')) seen.push('after')
-      } },
-      { name: 'fixture:before', post: ['fixture:after'], transform(_code, id) {
-        if (id.endsWith('/src/main.js')) seen.push('before')
-      } },
+      {
+        name: 'fixture:after',
+        transform(_code, id) {
+          if (id.endsWith('/src/main.js')) seen.push('after')
+        },
+      },
+      {
+        name: 'fixture:before',
+        post: ['fixture:after'],
+        transform(_code, id) {
+          if (id.endsWith('/src/main.js')) seen.push('before')
+        },
+      },
     ],
   })
   assert.deepEqual(seen, ['before', 'after'])
@@ -45,23 +56,31 @@ test('native builds honor explicit plugin dependencies', async (t) => {
 
 test('dev resolveId filters receive importer IDs, including missing and excluded importers', async (t) => {
   const calls = []
-  const { container, root } = await createPluginContainer(t, [{
-    name: 'fixture:importer-filter',
-    resolveId: {
-      filter: [
-        exclude(importerId(/[\\/]blocked[\\/]/)),
-        include(and(id(/^virtual:importer$/), importerId(/[\\/]main\.js$/, { cleanUrl: true }))),
-      ],
-      handler(source, importer) {
-        calls.push(importer)
-        return `\0${source}`
+  const { container, root } = await createPluginContainer(t, [
+    {
+      name: 'fixture:importer-filter',
+      resolveId: {
+        filter: [
+          exclude(importerId(/[\\/]blocked[\\/]/)),
+          include(and(id(/^virtual:importer$/), importerId(/[\\/]main\.js$/, { cleanUrl: true }))),
+        ],
+        handler(source, importer) {
+          calls.push(importer)
+          return `\0${source}`
+        },
       },
     },
-  }])
+  ])
   const importer = path.join(root, 'src/main.js')
   assert.equal(await container.resolveId('virtual:importer', importer), '\0virtual:importer')
-  assert.equal(await container.resolveId('virtual:importer', `${importer}?raw`), '\0virtual:importer')
-  assert.equal(await container.resolveId('virtual:importer', path.join(root, 'src/blocked/main.js')), null)
+  assert.equal(
+    await container.resolveId('virtual:importer', `${importer}?raw`),
+    '\0virtual:importer',
+  )
+  assert.equal(
+    await container.resolveId('virtual:importer', path.join(root, 'src/blocked/main.js')),
+    null,
+  )
   assert.equal(await container.resolveId('virtual:importer', path.join(root, 'src/other.js')), null)
   assert.equal(await container.resolveId('virtual:importer'), null)
   assert.equal(await container.resolveId('virtual:other', importer), null)
@@ -69,31 +88,39 @@ test('dev resolveId filters receive importer IDs, including missing and excluded
 })
 
 test('dev object id filters match globs in load and transform with include/exclude and code filters', async (t) => {
-  const { container, root } = await createPluginContainer(t, [{
-    name: 'fixture:glob-filter',
-    load: {
-      filter: { id: '**/*.js' },
-      handler() {
-        return 'LOAD_TARGET'
+  const { container, root } = await createPluginContainer(t, [
+    {
+      name: 'fixture:glob-filter',
+      load: {
+        filter: { id: '**/*.js' },
+        handler() {
+          return 'LOAD_TARGET'
+        },
+      },
+      transform: {
+        filter: {
+          id: { include: ['src/**/*.js', '**/*.ts'], exclude: ['**/ignored.*', '**/vendor/**'] },
+          code: { include: 'TARGET', exclude: 'SKIP' },
+        },
+        handler(code) {
+          return code.replace('TARGET', 'MATCHED')
+        },
       },
     },
-    transform: {
-      filter: {
-        id: { include: ['src/**/*.js', '**/*.ts'], exclude: ['**/ignored.*', '**/vendor/**'] },
-        code: { include: 'TARGET', exclude: 'SKIP' },
-      },
-      handler(code) {
-        return code.replace('TARGET', 'MATCHED')
-      },
-    },
-  }])
+  ])
   for (const file of ['src/main.js', 'src/nested/main.js', 'src/.hidden.js']) {
     const moduleId = path.join(root, file)
     assert.equal(await container.load(moduleId), 'LOAD_TARGET', file)
-    assert.equal((await container.transform('export const value = "TARGET";', moduleId)).code,
-      'export const value = "MATCHED";', file)
+    assert.equal(
+      (await container.transform('export const value = "TARGET";', moduleId)).code,
+      'export const value = "MATCHED";',
+      file,
+    )
   }
-  assert.equal((await container.transform('TARGET', path.join(root, 'src/main.ts'))).code, 'MATCHED')
+  assert.equal(
+    (await container.transform('TARGET', path.join(root, 'src/main.ts'))).code,
+    'MATCHED',
+  )
   assert.equal(await container.load(path.join(root, 'src/main.ts')), null)
   for (const file of ['src/ignored.js', 'src/vendor/main.js', 'other/main.js', 'src/main.css']) {
     assert.equal(await container.transform('TARGET', path.join(root, file)), null, file)
@@ -103,21 +130,23 @@ test('dev object id filters match globs in load and transform with include/exclu
 })
 
 test('dev expression id and importerId strings retain exact matching', async (t) => {
-  const { container } = await createPluginContainer(t, [{
-    name: 'fixture:exact-expression-filter',
-    resolveId: {
-      filter: [include(and(id('virtual:exact'), importerId('/src/main.js')))],
-      handler(source) {
-        return `\0${source}`
+  const { container } = await createPluginContainer(t, [
+    {
+      name: 'fixture:exact-expression-filter',
+      resolveId: {
+        filter: [include(and(id('virtual:exact'), importerId('/src/main.js')))],
+        handler(source) {
+          return `\0${source}`
+        },
+      },
+      load: {
+        filter: [include(id('**/*.js'))],
+        handler() {
+          return 'EXACT_MATCH'
+        },
       },
     },
-    load: {
-      filter: [include(id('**/*.js'))],
-      handler() {
-        return 'EXACT_MATCH'
-      },
-    },
-  }])
+  ])
   assert.equal(await container.resolveId('virtual:exact', '/src/main.js'), '\0virtual:exact')
   assert.equal(await container.resolveId('virtual:exact', '/other/src/main.js'), null)
   assert.equal(await container.load('/src/main.js'), null)
@@ -349,11 +378,7 @@ test('dev applies object hook order and include/exclude filters in its custom pi
 
   const transformed = await server.transformRequest('/src/main.js')
   assert.match(transformed.code, /DEV_POST/)
-  assert.deepEqual(events.slice(0, 3), [
-    'pre:main.js',
-    'middle:main.js',
-    'post:main.js',
-  ])
+  assert.deepEqual(events.slice(0, 3), ['pre:main.js', 'middle:main.js', 'post:main.js'])
 
   events.length = 0
   const ignored = await server.transformRequest('/src/ignored.js')
@@ -363,11 +388,7 @@ test('dev applies object hook order and include/exclude filters in its custom pi
   events.length = 0
   const virtual = await server.transformRequest('/@modules/virtual:dev-object')
   assert.match(virtual.code, /DEV_VIRTUAL_TRANSFORMED/)
-  assert.deepEqual(events, [
-    'resolve:dev-object',
-    'load:dev-object',
-    'transform:dev-object',
-  ])
+  assert.deepEqual(events, ['resolve:dev-object', 'load:dev-object', 'transform:dev-object'])
 })
 
 test('invalid object hooks fail with plugin and hook names', async (t) => {

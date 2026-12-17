@@ -7,10 +7,7 @@
 import { builtinModules } from 'node:module'
 import type { NastiPlugin, ResolvedConfig } from '../types.js'
 
-const NODE_BUILTINS = new Set([
-  ...builtinModules,
-  ...builtinModules.map((m) => `node:${m}`),
-])
+const NODE_BUILTINS = new Set([...builtinModules, ...builtinModules.map((m) => `node:${m}`)])
 
 const ELECTRON_MODULES = new Set([
   'electron',

@@ -57,10 +57,12 @@ export async function bundleElectronNode(
         'node',
         config.mode,
         // import/require 由 Rolldown 按导入种类添加；保留自定义条件。
-        ...config.resolve.conditions.filter((condition) =>
-          !['browser', 'import', 'require', 'default'].includes(condition)),
+        ...config.resolve.conditions.filter(
+          (condition) => !['browser', 'import', 'require', 'default'].includes(condition),
+        ),
       ],
-      mainFields: userResolve?.mainFields ?? config.resolve.mainFields.filter((field) => field !== 'browser'),
+      mainFields:
+        userResolve?.mainFields ?? config.resolve.mainFields.filter((field) => field !== 'browser'),
       extensionAlias: {
         '.js': ['.ts', '.tsx', '.js'],
         '.mjs': ['.mts', '.mjs'],
@@ -72,23 +74,24 @@ export async function bundleElectronNode(
       {
         name: 'nasti:oxc-transform',
         async transform(code, id) {
-          const result = config.framework === 'react'
-            ? await transformReactCode(id, code, {
-                react: config.react,
-                consumer: 'server',
-                development: config.mode === 'development',
-                sourcemap: !!sourcemap,
-                target: config.electron.nodeTarget,
-                onWarning: (message) => config.logger.warn(`[nasti:react] ${message}`),
-              })
-            : shouldTransform(id)
-              ? transformCode(id, code, {
+          const result =
+            config.framework === 'react'
+              ? await transformReactCode(id, code, {
+                  react: config.react,
+                  consumer: 'server',
+                  development: config.mode === 'development',
                   sourcemap: !!sourcemap,
-                  jsxRuntime: 'automatic',
-                  jsxImportSource: 'vue',
                   target: config.electron.nodeTarget,
+                  onWarning: (message) => config.logger.warn(`[nasti:react] ${message}`),
                 })
-              : null
+              : shouldTransform(id)
+                ? transformCode(id, code, {
+                    sourcemap: !!sourcemap,
+                    jsxRuntime: 'automatic',
+                    jsxImportSource: 'vue',
+                    target: config.electron.nodeTarget,
+                  })
+                : null
           if (!result) return null
           return { code: result.code, map: result.map ? JSON.parse(result.map) : undefined }
         },

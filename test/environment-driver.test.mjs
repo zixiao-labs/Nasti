@@ -4,12 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
-import {
-  build,
-  createServer,
-  NastiEnvironment,
-  resolveConfig,
-} from '../dist/index.js'
+import { build, createServer, NastiEnvironment, resolveConfig } from '../dist/index.js'
 
 test('environment initialization can retry after an asynchronous driver failure', async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nasti-driver-init-retry-'))
@@ -18,20 +13,25 @@ test('environment initialization can retry after an asynchronous driver failure'
   let attempts = 0
   const failure = new Error('temporary driver initialization failure')
   const driver = { name: 'fixture' }
-  const config = await resolveConfig({
-    root,
-    logLevel: 'silent',
-    environments: { ssr: { consumer: 'server', driver: 'fixture' } },
-    plugins: [{
-      name: 'fixture:retry-driver',
-      async createEnvironmentDriver() {
-        attempts++
-        await Promise.resolve()
-        if (attempts === 1) throw failure
-        return driver
-      },
-    }],
-  }, 'serve')
+  const config = await resolveConfig(
+    {
+      root,
+      logLevel: 'silent',
+      environments: { ssr: { consumer: 'server', driver: 'fixture' } },
+      plugins: [
+        {
+          name: 'fixture:retry-driver',
+          async createEnvironmentDriver() {
+            attempts++
+            await Promise.resolve()
+            if (attempts === 1) throw failure
+            return driver
+          },
+        },
+      ],
+    },
+    'serve',
+  )
   const environment = new NastiEnvironment('ssr', config)
   t.after(() => environment.close())
   await assert.rejects(environment.init(), (error) => error === failure)
@@ -111,15 +111,12 @@ test('external environment driver receives shared plugin API and app lifecycle',
     },
   })
 
-  assert.deepEqual(events, [
-    'provider',
-    'consumer:ready',
-    'build',
-    'afterBuildApp',
-    'close',
-  ])
+  assert.deepEqual(events, ['provider', 'consumer:ready', 'build', 'afterBuildApp', 'close'])
   assert.equal(result.output[0].fileName, 'main.fixture.bundle')
-  assert.equal(result.environmentResults.client.publicPath, 'http://localhost:3000/main.fixture.bundle')
+  assert.equal(
+    result.environmentResults.client.publicPath,
+    'http://localhost:3000/main.fixture.bundle',
+  )
 })
 
 test('plugin setup dependency cycles fail during config resolution', async (t) => {
@@ -274,10 +271,7 @@ test('external environment driver participates in dev serve, watch, and close', 
 
     fs.writeFileSync(path.join(root, 'src/changed.ts'), 'export const changed = true')
     await new Promise((resolve, reject) => {
-      const timeout = setTimeout(
-        () => reject(new Error('driver watchChange timeout')),
-        3000,
-      )
+      const timeout = setTimeout(() => reject(new Error('driver watchChange timeout')), 3000)
       watched.then(() => {
         clearTimeout(timeout)
         resolve()

@@ -19,7 +19,9 @@ export function createDevTools(
   const listeners = new Set<(event: DevToolsEvent) => void>()
 
   const observer: DevToolsObserver = {
-    get active() { return listeners.size > 0 },
+    get active() {
+      return listeners.size > 0
+    },
     emit(event) {
       // Listeners can subscribe or unsubscribe while handling this event.
       const snapshot = [...listeners]
@@ -62,7 +64,9 @@ export function createDevTools(
     },
     subscribe(listener) {
       listeners.add(listener)
-      return () => { listeners.delete(listener) }
+      return () => {
+        listeners.delete(listener)
+      }
     },
   }
 

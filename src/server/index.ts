@@ -7,12 +7,7 @@ import connect from 'connect'
 import { serveDevStatic } from './static.js'
 import { watchFiles } from './watcher.js'
 import pc from 'picocolors'
-import type {
-  EnvironmentServeResult,
-  NastiConfig,
-  ResolvedConfig,
-  DevServer,
-} from '../types.js'
+import type { EnvironmentServeResult, NastiConfig, ResolvedConfig, DevServer } from '../types.js'
 import { resolveConfig } from '../config/index.js'
 import { NastiEnvironment } from '../core/environment.js'
 import { createWsHotChannel } from '../core/hot-channel.js'
@@ -87,10 +82,7 @@ export async function createServer(inlineConfig: NastiConfig = {}): Promise<DevS
       environmentName: name,
     })
     environments[name] = new NastiEnvironment(name, config, {
-      hot:
-        consumer === 'client'
-          ? createWsHotChannel(ws, name)
-          : undefined,
+      hot: consumer === 'client' ? createWsHotChannel(ws, name) : undefined,
       mode: 'dev',
       plugins: envPlugins,
       pluginApi,
@@ -98,11 +90,7 @@ export async function createServer(inlineConfig: NastiConfig = {}): Promise<DevS
     })
   }
   for (const [name, environment] of Object.entries(environments)) {
-    if (
-      name === 'client' ||
-      environment.consumer === 'client' ||
-      environment.options.driver
-    ) {
+    if (name === 'client' || environment.consumer === 'client' || environment.options.driver) {
       await environment.init()
     }
   }
@@ -182,8 +170,10 @@ export async function createServer(inlineConfig: NastiConfig = {}): Promise<DevS
   // Rolldown embeds the WebSocket port in its runtime. Wait for listen(0)
   // and port retries to resolve, and gate early requests on the same build.
   const startBundledServer = config.experimental.bundledDev
-    ? () => bundledServer ??= import('./bundled/dev-engine.js').then(({ createBundledDevServer }) =>
-        createBundledDevServer({ config: configWithPlugins, clientEnv, httpServer }))
+    ? () =>
+        (bundledServer ??= import('./bundled/dev-engine.js').then(({ createBundledDevServer }) =>
+          createBundledDevServer({ config: configWithPlugins, clientEnv, httpServer }),
+        ))
     : undefined
   if (startBundledServer) {
     app.use((req, res, next) => {
@@ -306,21 +296,17 @@ export async function createServer(inlineConfig: NastiConfig = {}): Promise<DevS
     }
   }
 
-  const notifyEnvironmentDrivers = (
-    file: string,
-    event: 'add' | 'change' | 'unlink',
-  ) => {
+  const notifyEnvironmentDrivers = (file: string, event: 'add' | 'change' | 'unlink') => {
     for (const environment of Object.values(environments)) {
       if (!environment.driver?.watchChange) continue
       void Promise.resolve(
         environment.driver.watchChange(file, event, environment.getDriverContext()),
-      )
-        .catch((error) => {
-          logger.error(
-            `[nasti] environment driver "${environment.driver!.name}" watchChange failed`,
-            { error },
-          )
-        })
+      ).catch((error) => {
+        logger.error(
+          `[nasti] environment driver "${environment.driver!.name}" watchChange failed`,
+          { error },
+        )
+      })
     }
   }
 
@@ -345,13 +331,10 @@ export async function createServer(inlineConfig: NastiConfig = {}): Promise<DevS
           })
         } catch (channelError) {
           const channelFailure =
-            channelError instanceof Error
-              ? channelError
-              : new Error(String(channelError))
-          logger.error(
-            `[nasti] failed to deliver HMR error to environment "${environment.name}"`,
-            { error: channelFailure },
-          )
+            channelError instanceof Error ? channelError : new Error(String(channelError))
+          logger.error(`[nasti] failed to deliver HMR error to environment "${environment.name}"`, {
+            error: channelFailure,
+          })
         }
       }
     }
@@ -386,17 +369,28 @@ export async function createServer(inlineConfig: NastiConfig = {}): Promise<DevS
   }
 
   watcher.on('all', (event, file) => {
-    if (!['add', 'change', 'unlink'].includes(event) ||
-        path.dirname(file) !== config.root || !/^\.env(?:\.|$)/.test(path.basename(file))) return
+    if (
+      !['add', 'change', 'unlink'].includes(event) ||
+      path.dirname(file) !== config.root ||
+      !/^\.env(?:\.|$)/.test(path.basename(file))
+    )
+      return
     const env = loadEnv(config.mode, config.root, config.envPrefix)
     for (const ctx of transformContexts.values()) {
-      ctx.envDefine = buildEnvDefine(env, config.mode, ssrDefineOverrides(ctx.environment!.consumer))
+      ctx.envDefine = buildEnvDefine(
+        env,
+        config.mode,
+        ssrDefineOverrides(ctx.environment!.consumer),
+      )
       ctx.moduleGraph.invalidateAll()
     }
   })
 
   watcher.on('change', (file: string) => {
-    if (file.includes(`${path.sep}node_modules${path.sep}`) || file.endsWith(`${path.sep}node_modules`)) {
+    if (
+      file.includes(`${path.sep}node_modules${path.sep}`) ||
+      file.endsWith(`${path.sep}node_modules`)
+    ) {
       clearLinkedPackageRootsCache()
     }
     invalidateServerCaches()
@@ -405,7 +399,10 @@ export async function createServer(inlineConfig: NastiConfig = {}): Promise<DevS
   })
 
   watcher.on('add', (file: string) => {
-    if (file.includes(`${path.sep}node_modules${path.sep}`) || file.endsWith(`${path.sep}node_modules`)) {
+    if (
+      file.includes(`${path.sep}node_modules${path.sep}`) ||
+      file.endsWith(`${path.sep}node_modules`)
+    ) {
       clearLinkedPackageRootsCache()
     }
     invalidateServerCaches()
@@ -414,7 +411,10 @@ export async function createServer(inlineConfig: NastiConfig = {}): Promise<DevS
   })
 
   watcher.on('unlink', (file: string) => {
-    if (file.includes(`${path.sep}node_modules${path.sep}`) || file.endsWith(`${path.sep}node_modules`)) {
+    if (
+      file.includes(`${path.sep}node_modules${path.sep}`) ||
+      file.endsWith(`${path.sep}node_modules`)
+    ) {
       clearLinkedPackageRootsCache()
     }
     invalidateServerCaches()
@@ -471,14 +471,18 @@ export async function createServer(inlineConfig: NastiConfig = {}): Promise<DevS
       const actualPort = config.server.port
       const localUrl = `http://localhost:${actualPort}/`
       const networkUrl = host === '0.0.0.0' ? `http://${getNetworkAddress()}:${actualPort}/` : null
-      const driverLocalUrls = Object.values(environmentServices)
-        .flatMap((service) => service.localUrls ?? [])
-      const driverNetworkUrls = Object.values(environmentServices)
-        .flatMap((service) => service.networkUrls ?? [])
+      const driverLocalUrls = Object.values(environmentServices).flatMap(
+        (service) => service.localUrls ?? [],
+      )
+      const driverNetworkUrls = Object.values(environmentServices).flatMap(
+        (service) => service.networkUrls ?? [],
+      )
 
       logger.clearScreen('info')
       if (host === '0.0.0.0' || host === '::') {
-        logger.warn('[nasti] Dev server listening on all interfaces. Only expose it to trusted networks.')
+        logger.warn(
+          '[nasti] Dev server listening on all interfaces. Only expose it to trusted networks.',
+        )
       }
       const readyIn = Math.ceil(performance.now() - startTime)
       logger.info(

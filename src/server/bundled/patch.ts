@@ -39,7 +39,10 @@ export function createPatchHandler(engine: DevEngine) {
         chunks.push(chunk)
       }
       const token = randomUUID()
-      pending.set(token, { query: Buffer.concat(chunks).toString(), expires: Date.now() + TOKEN_TTL })
+      pending.set(token, {
+        query: Buffer.concat(chunks).toString(),
+        expires: Date.now() + TOKEN_TTL,
+      })
       if (pending.size > MAX_PENDING) pending.delete(pending.keys().next().value!)
       res.writeHead(200, { 'Content-Type': 'text/plain' }).end(token)
       return true
@@ -54,9 +57,10 @@ export function createPatchHandler(engine: DevEngine) {
       pending.delete(token)
       query = item && item.expires > Date.now() ? item.query : undefined
     }
-    const result = query === undefined
-      ? { type: 'Reload' as const, reason: 'Unknown or expired HMR token' }
-      : await engine.renderPatch(query)
+    const result =
+      query === undefined
+        ? { type: 'Reload' as const, reason: 'Unknown or expired HMR token' }
+        : await engine.renderPatch(query)
     res.writeHead(200, { 'Content-Type': 'application/javascript' }).end(patchModule(result))
     return true
   }

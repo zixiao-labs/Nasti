@@ -14,7 +14,10 @@ function createFixture(t) {
 
 test('concurrent TypeScript config loads in the same millisecond evaluate independently', async (t) => {
   const root = createFixture(t)
-  fs.writeFileSync(path.join(root, 'config-values.mjs'), 'let calls = 0; export const next = () => ++calls')
+  fs.writeFileSync(
+    path.join(root, 'config-values.mjs'),
+    'let calls = 0; export const next = () => ++calls',
+  )
   fs.writeFileSync(
     path.join(root, 'nasti.config.ts'),
     `import { next } from './config-values.mjs'
@@ -37,7 +40,10 @@ export default { base: '/fixture-' + id + '/' }
 
 test('a failing TypeScript config preserves its error and removes the temporary module', async (t) => {
   const root = createFixture(t)
-  fs.writeFileSync(path.join(root, 'nasti.config.mts'), 'throw new Error("config evaluation failed")')
+  fs.writeFileSync(
+    path.join(root, 'nasti.config.mts'),
+    'throw new Error("config evaluation failed")',
+  )
 
   await assert.rejects(resolveConfig({ root }, 'serve'), { message: 'config evaluation failed' })
   assert.deepEqual(fs.readdirSync(root), ['nasti.config.mts'])

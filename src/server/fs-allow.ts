@@ -19,7 +19,9 @@ export function isUnderRoot(abs: string, root: string): boolean {
 // Check both the requested name and the real target, including on case-insensitive
 // filesystems. Neither a package link nor a module graph edge overrides a denial.
 export function isSensitiveDevPath(file: string): boolean {
-  return /(?:^|[/\\])(?:\.git|\.env(?:\.[^/\\]*)?|\.npmrc|\.yarnrc(?:\.yml)?)(?:[/\\]|$)|\.(?:crt|pem|key|p12|pfx|cer|der)$/i.test(file)
+  return /(?:^|[/\\])(?:\.git|\.env(?:\.[^/\\]*)?|\.npmrc|\.yarnrc(?:\.yml)?)(?:[/\\]|$)|\.(?:crt|pem|key|p12|pfx|cer|der)$/i.test(
+    file,
+  )
 }
 
 /** Only hand canonical, authorized regular files to loaders. Missing files fail closed. */
@@ -94,9 +96,7 @@ export function discoverLinkedPackageRoots(
         // into the whole store without finding additional workspace roots.
         if (ent.name.startsWith('.') || ent.name === 'node_modules') continue
 
-        const pkgNames = ent.name.startsWith('@')
-          ? listScopedPackages(nm, ent.name)
-          : [ent.name]
+        const pkgNames = ent.name.startsWith('@') ? listScopedPackages(nm, ent.name) : [ent.name]
 
         for (const pkgName of pkgNames) {
           const pkgPath = path.join(nm, pkgName)

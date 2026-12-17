@@ -47,7 +47,7 @@ async function createHmrFixture(t) {
   fs.writeFileSync(
     path.join(root, 'src/docs.ts'),
     [
-      "export const docs = \"import.meta.hot.accept('./dep.ts')\"",
+      'export const docs = "import.meta.hot.accept(\'./dep.ts\')"',
       'export const pattern = /import\\.meta\\.hot\\.accept/',
       '// import.meta.hot.accept()',
     ].join('\n'),
@@ -93,9 +93,7 @@ test('unbundled HMR records explicit accept boundaries and propagates timestamps
   assert.equal(style.isSelfAccepting, true)
   assert.match(mainResult.code, /accept\("\/src\/dep\.ts"/)
 
-  assert.deepEqual(server.moduleGraph.getHmrBoundaries(dep), [
-    { boundary: main, acceptedVia: dep },
-  ])
+  assert.deepEqual(server.moduleGraph.getHmrBoundaries(dep), [{ boundary: main, acceptedVia: dep }])
 
   const component = server.moduleGraph.getModuleByUrl('/src/Component.tsx')
   const leaf = server.moduleGraph.getModuleByUrl('/src/leaf.ts')
@@ -136,11 +134,7 @@ test('unbundled HMR records explicit accept boundaries and propagates timestamps
   )
   globalThis.window.__getReactRefreshIgnoredExports = () => ['ignored']
   assert.equal(
-    refresh.validateRefreshBoundaryAndEnqueueUpdate(
-      '/ignored.ts',
-      { ignored: 1 },
-      { ignored: 1 },
-    ),
+    refresh.validateRefreshBoundaryAndEnqueueUpdate('/ignored.ts', { ignored: 1 }, { ignored: 1 }),
     'Could not Fast Refresh (no exports)',
   )
   globalThis.window = previousWindow
@@ -162,9 +156,11 @@ test('unbundled HMR records explicit accept boundaries and propagates timestamps
   })
   server.watcher.emit('change', path.join(root, 'src/cycle-a.ts'))
   await fullReload
-  assert.ok(payloads.some((payload) =>
-    payload.type === 'full-reload' && payload.path === '/src/cycle-a.ts'
-  ))
+  assert.ok(
+    payloads.some(
+      (payload) => payload.type === 'full-reload' && payload.path === '/src/cycle-a.ts',
+    ),
+  )
   fs.writeFileSync(
     path.join(root, 'src/main.ts'),
     [
@@ -180,14 +176,19 @@ test('unbundled HMR records explicit accept boundaries and propagates timestamps
   server.moduleGraph.invalidateModule(main, 123457)
   await server.transformRequest('/src/main.ts?t=123457')
   server.ws.send = originalSend
-  assert.ok(payloads.some((payload) =>
-    payload.type === 'prune' && payload.paths.includes('/src/style.css')
-  ))
+  assert.ok(
+    payloads.some(
+      (payload) => payload.type === 'prune' && payload.paths.includes('/src/style.css'),
+    ),
+  )
 })
 
 test('env changes refresh transform defines without timestamping HMR runtime singletons', async (t) => {
   const { root, server } = await createHmrFixture(t)
-  fs.writeFileSync(path.join(root, 'src/env.ts'), 'export const value = import.meta.env.VITE_HMR_VALUE')
+  fs.writeFileSync(
+    path.join(root, 'src/env.ts'),
+    'export const value = import.meta.env.VITE_HMR_VALUE',
+  )
   const setEnv = async (value) => {
     const file = path.join(root, '.env')
     const changed = new Promise((resolve, reject) => {
@@ -211,8 +212,10 @@ test('env changes refresh transform defines without timestamping HMR runtime sin
   await server.transformRequest('/src/Component.tsx')
   await setEnv('second')
   assert.match((await server.transformRequest('/src/env.ts')).code, /"second"/)
-  assert.doesNotMatch((await server.transformRequest('/src/Component.tsx')).code,
-    /\/@(?:nasti\/client|react-refresh)\?t=/)
+  assert.doesNotMatch(
+    (await server.transformRequest('/src/Component.tsx')).code,
+    /\/@(?:nasti\/client|react-refresh)\?t=/,
+  )
 })
 
 test('HMR client applies updates without page reload and preserves hot.data', async (t) => {
@@ -220,9 +223,7 @@ test('HMR client applies updates without page reload and preserves hot.data', as
   const logs = []
   t.mock.method(console, 'log', (message) => logs.push(message))
   t.mock.method(console, 'debug', () => {})
-  const clientResponse = await fetch(
-    `http://localhost:${server.config.server.port}/@nasti/client`,
-  )
+  const clientResponse = await fetch(`http://localhost:${server.config.server.port}/@nasti/client`)
   assert.equal(clientResponse.status, 200)
   const clientCode = await clientResponse.text()
 
@@ -283,7 +284,10 @@ test('HMR client applies updates without page reload and preserves hot.data', as
   const client = await import(`data:text/javascript;base64,${encodedClient}#${Date.now()}`)
   assert.equal(FakeWebSocket.instance.protocol, 'nasti-hmr')
   await FakeWebSocket.instance.dispatch('message', { data: JSON.stringify({ type: 'connected' }) })
-  assert.ok(logs.includes('[nasti] connected.'), 'connection status is visible without verbose console logging')
+  assert.ok(
+    logs.includes('[nasti] connected.'),
+    'connection status is visible without verbose console logging',
+  )
 
   const updatedFile = path.join(root, 'updated.mjs')
   fs.writeFileSync(updatedFile, 'export const value = 2\n')
@@ -295,8 +299,12 @@ test('HMR client applies updates without page reload and preserves hot.data', as
   let acceptedValue
   let release
   let started
-  const released = new Promise((resolve) => { release = resolve })
-  const accepting = new Promise((resolve) => { started = resolve })
+  const released = new Promise((resolve) => {
+    release = resolve
+  })
+  const accepting = new Promise((resolve) => {
+    started = resolve
+  })
   hot.dispose((data) => {
     disposedData = data
     data.counter++
@@ -325,10 +333,16 @@ test('HMR client applies updates without page reload and preserves hot.data', as
     }),
   })
   await accepting
-  assert.deepEqual(logs.filter((message) => message.startsWith('[Fast Refresh]')), ['[Fast Refresh] rebuilding'])
+  assert.deepEqual(
+    logs.filter((message) => message.startsWith('[Fast Refresh]')),
+    ['[Fast Refresh] rebuilding'],
+  )
   release()
   await applied
-  assert.match(logs.find((message) => message.startsWith('[Fast Refresh] done')), /done in \d+ms$/)
+  assert.match(
+    logs.find((message) => message.startsWith('[Fast Refresh] done')),
+    /done in \d+ms$/,
+  )
 
   assert.equal(acceptedValue, 2)
   assert.equal(disposedData, hot.data)
@@ -342,12 +356,17 @@ test('HMR client applies updates without page reload and preserves hot.data', as
   await FakeWebSocket.instance.dispatch('message', {
     data: JSON.stringify({
       type: 'update',
-      updates: [{ type: 'js-update', path: ownerPath, acceptedPath: ownerPath, timestamp: timestamp + 1 }],
+      updates: [
+        { type: 'js-update', path: ownerPath, acceptedPath: ownerPath, timestamp: timestamp + 1 },
+      ],
     }),
   })
   assert.equal(reloads, 1)
-  assert.equal(logs.filter((message) => message.startsWith('[Fast Refresh] done')).length, 1,
-    'a reload fallback must not report a successful Fast Refresh')
+  assert.equal(
+    logs.filter((message) => message.startsWith('[Fast Refresh] done')).length,
+    1,
+    'a reload fallback must not report a successful Fast Refresh',
+  )
   assert.ok(logs.includes('[nasti] full reload: incompatible boundary'))
 
   await FakeWebSocket.instance.dispatch('message', {

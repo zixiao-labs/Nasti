@@ -27,10 +27,7 @@ export function createNoopHotChannel(): HotChannel {
  * client-consumer 环境的 ws 通道：包装 server/ws.ts 的 WebSocketServer。
  * 事件监听与 invoke 在现有 ws 协议上预留，payload 以 environment 字段分流。
  */
-export function createWsHotChannel(
-  ws: WebSocketServer,
-  environmentName = 'client',
-): HotChannel {
+export function createWsHotChannel(ws: WebSocketServer, environmentName = 'client'): HotChannel {
   const listeners = new Map<string, Set<HotChannelListener>>()
   let invokeHandlers: HotChannelInvokeHandlers | undefined
 

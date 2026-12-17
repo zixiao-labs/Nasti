@@ -85,10 +85,14 @@ export type ReactFileFilter = string | RegExp | Array<string | RegExp>
 export interface ReactCompilerOptions {
   compilationMode?: 'infer' | 'syntax' | 'annotation' | 'all'
   panicThreshold?: 'none' | 'critical_errors' | 'all_errors'
-  target?: '17' | '18' | '19' | {
-    kind: 'donotuse_meta_internal'
-    runtimeModule?: string
-  }
+  target?:
+    | '17'
+    | '18'
+    | '19'
+    | {
+        kind: 'donotuse_meta_internal'
+        runtimeModule?: string
+      }
   gating?: { source: string; importSpecifierName: string }
   dynamicGating?: { source: string }
   noEmit?: boolean
@@ -412,13 +416,19 @@ export interface NastiPlugin {
   pre?: string[]
   /** 必须在当前插件 setup 后完成 setup 的插件名 */
   post?: string[]
-  apply?: 'build' | 'serve' | ((config: ResolvedConfig, env: { mode: string; command: string }) => boolean)
+  apply?:
+    | 'build'
+    | 'serve'
+    | ((config: ResolvedConfig, env: { mode: string; command: string }) => boolean)
 
   // 通用钩子
   /** 插件初始化与跨插件 API 注册；每次 resolveConfig 只执行一次 */
   setup?: (api: PluginApi) => void | Promise<void>
   buildStart?: NastiPluginHook<'buildStart', (this: PluginContext) => void | Promise<void>>
-  buildEnd?: NastiPluginHook<'buildEnd', (this: PluginContext, error?: Error) => void | Promise<void>>
+  buildEnd?: NastiPluginHook<
+    'buildEnd',
+    (this: PluginContext, error?: Error) => void | Promise<void>
+  >
   /** Rolldown diagnostics hook; return false to suppress a specific build diagnostic. */
   onLog?: RolldownPlugin['onLog']
   /**
@@ -426,7 +436,10 @@ export interface NastiPlugin {
    * Plugins use this to emit final-stage artifacts that depend on the bundle being fully written
    * (PWA manifests, service workers, sitemaps, etc.). Not invoked in dev.
    */
-  closeBundle?: NastiPluginHook<'closeBundle', (this: PluginContext, error?: Error) => void | Promise<void>>
+  closeBundle?: NastiPluginHook<
+    'closeBundle',
+    (this: PluginContext, error?: Error) => void | Promise<void>
+  >
   resolveId?: NastiPluginHook<
     'resolveId',
     (
@@ -438,11 +451,20 @@ export interface NastiPlugin {
   >
   load?: NastiPluginHook<
     'load',
-    (this: PluginContext, id: string, options?: LoadExtraOptions) => LoadResult | Promise<LoadResult>
+    (
+      this: PluginContext,
+      id: string,
+      options?: LoadExtraOptions,
+    ) => LoadResult | Promise<LoadResult>
   >
   transform?: NastiPluginHook<
     'transform',
-    (this: PluginContext, code: string, id: string, options?: TransformExtraOptions) => TransformResult | Promise<TransformResult>
+    (
+      this: PluginContext,
+      code: string,
+      id: string,
+      options?: TransformExtraOptions,
+    ) => TransformResult | Promise<TransformResult>
   >
   /**
    * Rolldown output 阶段钩子：对每个 chunk 的最终代码做变换或按 chunk 收集产物。
@@ -484,7 +506,10 @@ export interface NastiPlugin {
   >
 
   // Vite 特有钩子
-  config?: (config: NastiConfig, env: { mode: string; command: string }) => NastiConfig | null | void | Promise<NastiConfig | null | void>
+  config?: (
+    config: NastiConfig,
+    env: { mode: string; command: string },
+  ) => NastiConfig | null | void | Promise<NastiConfig | null | void>
   configResolved?: (config: ResolvedConfig) => void | Promise<void>
   /**
    * Environment API：在环境配置最终解析前调整单个环境的选项。
@@ -507,11 +532,7 @@ export interface NastiPlugin {
   createEnvironmentDriver?: (
     environment: EnvironmentInstance,
     api: PluginApi,
-  ) =>
-    | EnvironmentDriver
-    | null
-    | undefined
-    | Promise<EnvironmentDriver | null | undefined>
+  ) => EnvironmentDriver | null | undefined | Promise<EnvironmentDriver | null | undefined>
   /**
    * 所有环境构建完成后的 app 级收尾钩子，用于跨环境聚合产物。
    * Vue Lynx 原生后端可在这里组合 background/main-thread bundle。
@@ -524,7 +545,13 @@ export interface NastiPlugin {
   configureServer?: (server: DevServer) => void | (() => void) | Promise<void | (() => void)>
   /** Release plugin-owned dev resources, including servers closed before listen(). */
   closeServer?: () => void | Promise<void>
-  transformIndexHtml?: (html: string) => string | HtmlTagDescriptor[] | { html: string; tags: HtmlTagDescriptor[] } | Promise<string | HtmlTagDescriptor[] | { html: string; tags: HtmlTagDescriptor[] }>
+  transformIndexHtml?: (
+    html: string,
+  ) =>
+    | string
+    | HtmlTagDescriptor[]
+    | { html: string; tags: HtmlTagDescriptor[] }
+    | Promise<string | HtmlTagDescriptor[] | { html: string; tags: HtmlTagDescriptor[] }>
   handleHotUpdate?: (ctx: HmrContext) => void | ModuleNode[] | Promise<void | ModuleNode[]>
   /**
    * 一个文件在所有 dev client 环境完成失效、插件 HMR 钩子与重新转换后调用一次。
@@ -640,19 +667,10 @@ export interface BuildAppContext {
   readonly results: Readonly<Record<string, EnvironmentBuildResult>>
   readonly output: readonly AppBuildOutput[]
   getResult: (environmentName: string) => EnvironmentBuildResult | undefined
-  getArtifact: (
-    environmentName: string,
-    fileName: string,
-  ) => EnvironmentBuildOutput | undefined
-  getEntry: (
-    environmentName: string,
-    entryName: string,
-  ) => EnvironmentBuildOutput | undefined
+  getArtifact: (environmentName: string, fileName: string) => EnvironmentBuildOutput | undefined
+  getEntry: (environmentName: string, entryName: string) => EnvironmentBuildOutput | undefined
   getManifest: <T = unknown>(environmentName: string) => T | undefined
-  getChunk: (
-    environmentName: string,
-    fileName: string,
-  ) => EnvironmentChunkMetadata | undefined
+  getChunk: (environmentName: string, fileName: string) => EnvironmentChunkMetadata | undefined
   getCss: (environmentName: string) => EnvironmentCssMetadata | undefined
   getSourceMap: (environmentName: string, fileName: string) => unknown
   resolvePublicPath: (environmentName: string, fileName: string) => string | undefined
@@ -856,10 +874,7 @@ export interface DevServer {
   close: () => Promise<void>
   transformRequest: (url: string) => Promise<TransformResult>
   /** 同 EnvironmentInstance.transformRequest；无需先 listen()。 */
-  transformEnvironmentRequest: (
-    environmentName: string,
-    url: string,
-  ) => Promise<TransformResult>
+  transformEnvironmentRequest: (environmentName: string, url: string) => Promise<TransformResult>
   /**
    * SSR：在 server consumer 环境（默认 `ssr`）中加载并执行模块，返回其导出。
    * Vite `server.ssrLoadModule` 的 back-compat shim（底层是 module runner +
@@ -932,9 +947,7 @@ export interface ModuleGraph {
   ensureEntryFromUrl: (url: string, id?: string) => Promise<ModuleNode>
   invalidateModule: (mod: ModuleNode, timestamp?: number) => void
   invalidateModuleAndImporters: (mod: ModuleNode, timestamp?: number) => void
-  getHmrBoundaries: (
-    mod: ModuleNode,
-  ) => Array<{ boundary: ModuleNode; acceptedVia: ModuleNode }>
+  getHmrBoundaries: (mod: ModuleNode) => Array<{ boundary: ModuleNode; acceptedVia: ModuleNode }>
   invalidateAll: () => void
 }
 

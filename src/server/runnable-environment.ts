@@ -28,9 +28,7 @@ const debug = createDebugger('nasti:ssr')
 
 /** Undo Vite's module-ID transport wrapper, not URI/query encoding. */
 function unwrapModuleId(id: string): string {
-  return id.startsWith('/@id/')
-    ? id.slice('/@id/'.length).replaceAll('__x00__', '\0')
-    : id
+  return id.startsWith('/@id/') ? id.slice('/@id/'.length).replaceAll('__x00__', '\0') : id
 }
 
 interface FetchedModule {
@@ -158,18 +156,25 @@ export class NastiModuleRunner {
     return path.resolve(this.config.root, clean)
   }
 
-  private async resolveModule(id: string, importer?: string): Promise<{ id: string; external?: boolean }> {
+  private async resolveModule(
+    id: string,
+    importer?: string,
+  ): Promise<{ id: string; external?: boolean }> {
     id = removeTimestampQuery(unwrapModuleId(id))
     if (this.shouldExternalize(id, importer, false)) return { id, external: true }
     const resolved = await this.environment.pluginContainer!.resolveId(id, importer)
     if (resolved && typeof resolved !== 'string' && resolved.external) {
       return { id: removeTimestampQuery(resolved.id), external: true }
     }
-    const resolvedId = removeTimestampQuery(resolved
-      ? typeof resolved === 'string' ? resolved : resolved.id
-      : id.startsWith('.') && importer
-        ? path.resolve(path.dirname(importer.split('?')[0]), id)
-        : id)
+    const resolvedId = removeTimestampQuery(
+      resolved
+        ? typeof resolved === 'string'
+          ? resolved
+          : resolved.id
+        : id.startsWith('.') && importer
+          ? path.resolve(path.dirname(importer.split('?')[0]), id)
+          : id,
+    )
     if (this.shouldExternalize(resolvedId, importer, true)) {
       return { id: resolvedId, external: true }
     }
@@ -180,7 +185,11 @@ export class NastiModuleRunner {
     let url = id
     if (path.isAbsolute(id.split('?')[0])) {
       const relative = path.relative(this.config.root, id.split('?')[0])
-      if (relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative)) {
+      if (
+        relative !== '..' &&
+        !relative.startsWith('..' + path.sep) &&
+        !path.isAbsolute(relative)
+      ) {
         const query = id.includes('?') ? id.slice(id.indexOf('?')) : ''
         url = '/' + relative.replace(/\\/g, '/') + query
       }
@@ -199,7 +208,10 @@ export class NastiModuleRunner {
    * resolve（插件 resolveId → 文件系统）→ load/读盘 → 插件 transform →
    * oxc（TS/JSX）→ moduleRunnerTransform。
    */
-  async fetchModule(id: string, importer?: string): Promise<FetchedModule | { externalize: string }> {
+  async fetchModule(
+    id: string,
+    importer?: string,
+  ): Promise<FetchedModule | { externalize: string }> {
     const resolved = await this.resolveModule(id, importer)
     if (resolved.external) return { externalize: resolved.id }
     return this.fetchResolvedModule(resolved.id)
@@ -342,7 +354,10 @@ export class NastiModuleRunner {
     return id
   }
 
-  private async instantiate(id: string, importer?: ModuleCacheEntry): Promise<Record<string, unknown>> {
+  private async instantiate(
+    id: string,
+    importer?: ModuleCacheEntry,
+  ): Promise<Record<string, unknown>> {
     // Dynamic imports can be called through previously returned exports without
     // another top-level import(). They must observe graph invalidation too.
     this.invalidateStaleEvaluations()
@@ -368,13 +383,16 @@ export class NastiModuleRunner {
     void entry.promise.catch(() => {})
     this.cache.set(id, entry)
     this.evaluating.add(entry)
-    void this.evaluate(id, entry).then(() => {
-      entry.bodyDone = true
-      this.advanceEvaluations()
-    }, (error) => {
-      entry.failure = { error }
-      this.advanceEvaluations()
-    })
+    void this.evaluate(id, entry).then(
+      () => {
+        entry.bodyDone = true
+        this.advanceEvaluations()
+      },
+      (error) => {
+        entry.failure = { error }
+        this.advanceEvaluations()
+      },
+    )
     return this.waitForEvaluation(entry, importer)
   }
 
@@ -475,7 +493,12 @@ export class NastiModuleRunner {
 
     const importMeta = {
       url: pathToFileURL(fetched.id.split('?')[0]).href,
-      env: { SSR: true, MODE: this.config.mode, DEV: this.config.mode !== 'production', PROD: this.config.mode === 'production' },
+      env: {
+        SSR: true,
+        MODE: this.config.mode,
+        DEV: this.config.mode !== 'production',
+        PROD: this.config.mode === 'production',
+      },
       hot: undefined,
     }
 
@@ -487,7 +510,13 @@ export class NastiModuleRunner {
       '__vite_ssr_import_meta__',
       `"use strict";${fetched.code}\n//# sourceURL=${fetched.id}`,
     )
-    await fn(entry.exports, (dep: string) => ssrImport(dep), (dep: string) => ssrImport(dep, true), ssrExportAll, importMeta)
+    await fn(
+      entry.exports,
+      (dep: string) => ssrImport(dep),
+      (dep: string) => ssrImport(dep, true),
+      ssrExportAll,
+      importMeta,
+    )
   }
 
   private async importExternal(spec: string, importer?: string): Promise<Record<string, unknown>> {
@@ -509,15 +538,11 @@ export class NastiModuleRunner {
     // Virtual modules have no filesystem package scope. They retain the root
     // fallback, while transformed workspace/node_modules files need their own
     // dependency scope (including nested versions in non-hoisted installations).
-    const parent = importer && path.isAbsolute(importer.split('?')[0])
-      ? pathToFileURL(importer.split('?')[0])
-      : this.externalImportParent
-    return moduleResolve(
-      spec,
-      parent,
-      this.externalImportConditions,
-      false,
-    ).href
+    const parent =
+      importer && path.isAbsolute(importer.split('?')[0])
+        ? pathToFileURL(importer.split('?')[0])
+        : this.externalImportParent
+    return moduleResolve(spec, parent, this.externalImportConditions, false).href
   }
 }
 

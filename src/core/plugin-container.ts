@@ -154,10 +154,22 @@ export class PluginContainer {
     // ssr 标志由环境 consumer 派生（1.x 写死 false；client 环境行为不变）
     const ssr = this.environment?.consumer === 'server'
     for (const { plugin, hook } of getOrderedPluginHooks(this.plugins, 'resolveId')) {
-      if (!pluginHookFilterMatches(hook.filter, { id: source, importerId: importer, cwd: this.config.root })) continue
+      if (
+        !pluginHookFilterMatches(hook.filter, {
+          id: source,
+          importerId: importer,
+          cwd: this.config.root,
+        })
+      )
+        continue
       const result = await tracePluginHook(
-        this.devToolsObserver, this.environment?.name, plugin.name, 'resolveId', source,
-        () => hook.handler.call(this.ctx, source, importer, { isEntry: options.isEntry ?? false, ssr }),
+        this.devToolsObserver,
+        this.environment?.name,
+        plugin.name,
+        'resolveId',
+        source,
+        () =>
+          hook.handler.call(this.ctx, source, importer, { isEntry: options.isEntry ?? false, ssr }),
       )
       if (result != null) return result
     }
@@ -169,7 +181,11 @@ export class PluginContainer {
       for (const { plugin, hook } of getOrderedPluginHooks(this.plugins, 'load')) {
         if (!pluginHookFilterMatches(hook.filter, { id, cwd: this.config.root })) continue
         const result = await tracePluginHook(
-          this.devToolsObserver, this.environment?.name, plugin.name, 'load', id,
+          this.devToolsObserver,
+          this.environment?.name,
+          plugin.name,
+          'load',
+          id,
           () => hook.handler.call(ctx, id),
         )
         if (result != null) return result
@@ -190,11 +206,22 @@ export class PluginContainer {
       let currentModuleType = moduleType ?? inferModuleType(id)
       let lastResult: Exclude<TransformResult, string | null | undefined> | undefined
       for (const { plugin, hook } of getOrderedPluginHooks(this.plugins, 'transform')) {
-        if (!pluginHookFilterMatches(hook.filter, { id, code: currentCode, moduleType: currentModuleType, cwd: this.config.root })) {
+        if (
+          !pluginHookFilterMatches(hook.filter, {
+            id,
+            code: currentCode,
+            moduleType: currentModuleType,
+            cwd: this.config.root,
+          })
+        ) {
           continue
         }
         const result = await tracePluginHook(
-          this.devToolsObserver, this.environment?.name, plugin.name, 'transform', id,
+          this.devToolsObserver,
+          this.environment?.name,
+          plugin.name,
+          'transform',
+          id,
           () => hook.handler.call(ctx, currentCode, id),
         )
         if (result == null) continue
@@ -236,11 +263,12 @@ export class PluginContainer {
 
     // 3. transform
     const transformResult = await this.transform(loadedCode, id, moduleType)
-    const finalCode = transformResult == null
-      ? loadedCode
-      : typeof transformResult === 'string'
-        ? transformResult
-        : transformResult.code
+    const finalCode =
+      transformResult == null
+        ? loadedCode
+        : typeof transformResult === 'string'
+          ? transformResult
+          : transformResult.code
 
     return { id, code: finalCode }
   }

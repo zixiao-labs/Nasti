@@ -1,9 +1,4 @@
-import type {
-  NastiPlugin,
-  PluginApi,
-  PluginApiKey,
-  ResolvedConfig,
-} from '../types.js'
+import type { NastiPlugin, PluginApi, PluginApiKey, ResolvedConfig } from '../types.js'
 
 const apiByConfig = new WeakMap<ResolvedConfig, PluginApi>()
 
@@ -60,12 +55,8 @@ export function orderPlugins(plugins: NastiPlugin[]): NastiPlugin[] {
   }
 
   if (ordered.length !== baseline.length) {
-    const cyclic = baseline
-      .filter((_, index) => indegree[index] > 0)
-      .map((plugin) => plugin.name)
-    throw new Error(
-      `[nasti] circular plugin setup dependency: ${[...new Set(cyclic)].join(', ')}`,
-    )
+    const cyclic = baseline.filter((_, index) => indegree[index] > 0).map((plugin) => plugin.name)
+    throw new Error(`[nasti] circular plugin setup dependency: ${[...new Set(cyclic)].join(', ')}`)
   }
 
   return ordered

@@ -55,10 +55,7 @@ function getTimeFormatter(): Intl.DateTimeFormat {
   })
 }
 
-export function createLogger(
-  level: LogLevel = 'info',
-  options: LoggerOptions = {},
-): Logger {
+export function createLogger(level: LogLevel = 'info', options: LoggerOptions = {}): Logger {
   if (options.customLogger) {
     return options.customLogger
   }
@@ -67,8 +64,7 @@ export function createLogger(
   const loggedErrors = new WeakSet<Error>()
   const { prefix = '[nasti]', allowClearScreen = true, console: console_ = console } = options
   const thresh = LogLevels[level]
-  const canClearScreen =
-    allowClearScreen && process.stdout.isTTY && !process.env.CI
+  const canClearScreen = allowClearScreen && process.stdout.isTTY && !process.env.CI
   const clear = canClearScreen ? clearScreen : () => {}
 
   function format(type: LogType, msg: string, options: LogOptions = {}): string {
@@ -154,10 +150,7 @@ export interface ServerUrls {
 }
 
 /** 打印 dev server 地址：➜ Local / Network，端口加粗 */
-export function printServerUrls(
-  urls: ServerUrls,
-  info: Logger['info'],
-): void {
+export function printServerUrls(urls: ServerUrls, info: Logger['info']): void {
   const colorUrl = (url: string) =>
     pc.cyan(url.replace(/:(\d+)\//, (_, port) => `:${pc.bold(port)}/`))
   for (const url of urls.local) {

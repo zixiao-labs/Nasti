@@ -63,17 +63,13 @@ export class NastiEnvironment implements EnvironmentInstance {
   private buildMetadata: EnvironmentBuildMetadata = {}
   private cssModules = new Map<string, EnvironmentCssModule>()
   private assetModules = new Map<string, string>()
-  private transformRequestHandler?: (
-    url: string,
-  ) => Promise<{ code: string; map?: unknown } | null>
+  private transformRequestHandler?: (url: string) => Promise<{ code: string; map?: unknown } | null>
   private initialized = false
 
   constructor(name: string, config: ResolvedConfig, init: NastiEnvironmentInit = {}) {
     const options = config.environments[name]
     if (!options) {
-      throw new Error(
-        `[nasti] unknown environment "${name}" — declare it in config.environments`,
-      )
+      throw new Error(`[nasti] unknown environment "${name}" — declare it in config.environments`)
     }
     this.name = name
     this.consumer = options.consumer
@@ -161,9 +157,7 @@ export class NastiEnvironment implements EnvironmentInstance {
 
   getCssModules(): Readonly<Record<string, EnvironmentCssModule>> {
     return Object.freeze(
-      Object.fromEntries(
-        [...this.cssModules].map(([id, module]) => [id, { ...module }]),
-      ),
+      Object.fromEntries([...this.cssModules].map(([id, module]) => [id, { ...module }])),
     )
   }
 
@@ -181,9 +175,7 @@ export class NastiEnvironment implements EnvironmentInstance {
     this.buildMetadata = {
       ...currentMetadata,
       ...nextMetadata,
-      ...(currentEntries || entries
-        ? { entries: { ...currentEntries, ...entries } }
-        : {}),
+      ...(currentEntries || entries ? { entries: { ...currentEntries, ...entries } } : {}),
     }
   }
 

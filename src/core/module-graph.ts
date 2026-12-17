@@ -216,9 +216,9 @@ export class ModuleGraph {
     const traversed = new Set<ModuleNode>()
 
     const addBoundary = (boundary: ModuleNode, acceptedVia: ModuleNode): void => {
-      if (!boundaries.some((item) =>
-        item.boundary === boundary && item.acceptedVia === acceptedVia
-      )) {
+      if (
+        !boundaries.some((item) => item.boundary === boundary && item.acceptedVia === acceptedVia)
+      ) {
         boundaries.push({ boundary, acceptedVia })
       }
     }

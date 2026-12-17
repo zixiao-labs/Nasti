@@ -128,10 +128,7 @@ export async function createBundledDevServer(opts: BundledDevOptions): Promise<B
   const rolldownPlugins = [
     devFileAccessPlugin(root),
     ...(useReactRefresh
-      ? [
-          createReactRefreshRuntimePlugin(entryPoints),
-          createBundledOxcRefreshPlugin(config),
-        ]
+      ? [createReactRefreshRuntimePlugin(entryPoints), createBundledOxcRefreshPlugin(config)]
       : []),
     ...toRolldownPlugins(clientEnv.plugins, clientEnv),
     ...(useReactRefresh
@@ -146,7 +143,11 @@ export async function createBundledDevServer(opts: BundledDevOptions): Promise<B
         ]
       : []),
   ]
-  const { inputOptions, outputOptions } = getRolldownOptions(clientEnv, entryPoints, rolldownPlugins)
+  const { inputOptions, outputOptions } = getRolldownOptions(
+    clientEnv,
+    entryPoints,
+    rolldownPlugins,
+  )
 
   let fullReloadTimer: ReturnType<typeof setTimeout> | null = null
   const scheduleFullReload = () => {
@@ -279,7 +280,10 @@ export async function createBundledDevServer(opts: BundledDevOptions): Promise<B
           return
         }
         res.setHeader('ETag', hit.etag)
-        res.setHeader('Content-Type', MIME_TYPES[path.extname(fileName)] ?? 'application/octet-stream')
+        res.setHeader(
+          'Content-Type',
+          MIME_TYPES[path.extname(fileName)] ?? 'application/octet-stream',
+        )
         res.setHeader('Cache-Control', 'no-cache')
         res.end(hit.content)
         return

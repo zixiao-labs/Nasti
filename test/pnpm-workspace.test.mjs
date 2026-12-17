@@ -90,11 +90,7 @@ test('dev server serves transitive workspace deps via /@modules/?id=', async (t)
 
   const aResult = await server.transformRequest('/@modules/@repro/a')
   assert.ok(aResult?.code, 'direct workspace package @repro/a should bundle')
-  assert.match(
-    aResult.code,
-    /@repro\/b/,
-    'A bundle should externalize B as /@modules/@repro/b',
-  )
+  assert.match(aResult.code, /@repro\/b/, 'A bundle should externalize B as /@modules/@repro/b')
 
   // The externalized URL for B must use ?id= because B is not linked at apps/web
   const idMatch = aResult.code.match(/\/@modules\/@repro\/b\?id=([^"']+)/)
@@ -183,7 +179,8 @@ for (const pnpm of [false, true]) {
       fs.writeFileSync(path.join(web, 'package.json'), '{"private":true}')
       const server = await createServer({ root: web, framework: 'react', logLevel: 'silent' })
       t.after(() => server.close())
-      const fsUrl = (dir) => '/@fs/' + path.join(dir, 'index.js').replace(/\\/g, '/').replace(/^\//, '')
+      const fsUrl = (dir) =>
+        '/@fs/' + path.join(dir, 'index.js').replace(/\\/g, '/').replace(/^\//, '')
       for (const dir of [direct, nested]) {
         assert.match((await server.transformRequest(fsUrl(dir))).code, /reachable/)
       }

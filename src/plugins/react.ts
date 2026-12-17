@@ -7,10 +7,7 @@ import { matchesReactFilter, transformReactCode } from '../core/transformer.js'
 
 const REACT_FILE_RE = /\.[jt]sx(?:[?#].*)?$/
 
-export function reactPlugin(
-  config: ResolvedConfig,
-  environment: EnvironmentInstance,
-): NastiPlugin {
+export function reactPlugin(config: ResolvedConfig, environment: EnvironmentInstance): NastiPlugin {
   return {
     name: 'nasti:oxc-transform',
 

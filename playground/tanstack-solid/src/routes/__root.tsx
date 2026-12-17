@@ -6,8 +6,14 @@ export const Route = createRootRoute({
   notFoundComponent: () => <p>Not Found</p>,
   component: () => (
     <html lang="en">
-      <head><HydrationScript /><HeadContent /></head>
-      <body><Outlet /><Scripts /></body>
+      <head>
+        <HydrationScript />
+        <HeadContent />
+      </head>
+      <body>
+        <Outlet />
+        <Scripts />
+      </body>
     </html>
   ),
 })

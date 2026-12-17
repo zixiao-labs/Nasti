@@ -71,11 +71,19 @@ test('framework auto detection preserves precedence and covers all dependency fi
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nasti-frameworks-'))
   t.after(() => fs.rmSync(root, { recursive: true, force: true }))
   const metadata = (pkg) => fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify(pkg))
-  for (const field of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']) {
+  for (const field of [
+    'dependencies',
+    'devDependencies',
+    'peerDependencies',
+    'optionalDependencies',
+  ]) {
     for (const framework of ['svelte', 'preact']) {
       metadata({ [field]: { [framework]: '*' } })
       assert.equal(detectFramework(root), framework)
-      assert.equal((await resolveConfig({ root, logLevel: 'silent' }, 'build')).framework, framework)
+      assert.equal(
+        (await resolveConfig({ root, logLevel: 'silent' }, 'build')).framework,
+        framework,
+      )
     }
   }
   metadata({ dependencies: { react: '*', vue: '*', 'solid-js': '*', svelte: '*', preact: '*' } })
@@ -93,7 +101,10 @@ test('framework auto detection preserves precedence and covers all dependency fi
   assert.equal(detectFramework(root), 'react')
 })
 
-for (const [format, create] of [['ESM', createServer], ['CJS', cjs.createServer]]) {
+for (const [format, create] of [
+  ['ESM', createServer],
+  ['CJS', cjs.createServer],
+]) {
   test(`${format} Svelte builds allow styles from components outside the dev allowlist`, async (t) => {
     const f = fixture(t, 'svelte')
     const outside = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'nasti-svelte-build-')))
@@ -127,16 +138,24 @@ for (const [format, create] of [['ESM', createServer], ['CJS', cjs.createServer]
     const query = '?svelte&type=style&lang.css'
     for (const file of [privateFile, path.join(f.root, 'src/escaped/Secret.svelte')]) {
       assert.ok(fs.statSync(file).isFile())
-      await assert.rejects(server.transformRequest(file + query), /outside the allowed filesystem paths/)
+      await assert.rejects(
+        server.transformRequest(file + query),
+        /outside the allowed filesystem paths/,
+      )
     }
-    await assert.rejects(server.transformRequest('/src/escaped/Secret.svelte' + query),
-      /outside the allowed filesystem paths/)
+    await assert.rejects(
+      server.transformRequest('/src/escaped/Secret.svelte' + query),
+      /outside the allowed filesystem paths/,
+    )
     for (const file of [
       path.join(f.root, 'src/App.svelte'),
       path.join(linked, 'Allowed.svelte'),
       path.join(f.root, 'node_modules/linked/Allowed.svelte'),
     ]) {
-      assert.match((await server.transformRequest(file + query)).code, /document\.createElement\('style'\)/)
+      assert.match(
+        (await server.transformRequest(file + query)).code,
+        /document\.createElement\('style'\)/,
+      )
     }
   })
 
@@ -169,15 +188,19 @@ for (const [format, create] of [['ESM', createServer], ['CJS', cjs.createServer]
         assert.match(code, /preact\/jsx-runtime/)
         assert.match(code, /__PREFRESH__/)
       }
-      const message = await edit(server, path.join(f.root, component.slice(1)),
-        (source) => source.replace('Edit App', 'Updated App'))
+      const message = await edit(server, path.join(f.root, component.slice(1)), (source) =>
+        source.replace('Edit App', 'Updated App'),
+      )
       assert.equal(message.type, 'update')
       assert.ok(message.updates.some((update) => update.path === component))
       assert.match((await server.transformRequest(component)).code, /Updated App/)
 
       const ssr = await server.environments.ssr.transformRequest(component)
       assert.doesNotMatch(ssr.code, /__PREFRESH__|import\.meta\.hot|\$RefreshReg\$/)
-      assert.match(ssr.code, framework === 'svelte' ? /svelte\/internal\/server/ : /preact\/jsx-runtime/)
+      assert.match(
+        ssr.code,
+        framework === 'svelte' ? /svelte\/internal\/server/ : /preact\/jsx-runtime/,
+      )
     })
   }
 }
@@ -198,16 +221,24 @@ test('Svelte runtime sources keep canonical private imports and unhoisted depend
     const parsed = parseSync(current + '.js', code)
     assert.deepEqual(parsed.errors, [], current)
     for (const node of parsed.program.body) {
-      if (!['ImportDeclaration', 'ExportNamedDeclaration', 'ExportAllDeclaration'].includes(node.type)) continue
+      if (
+        !['ImportDeclaration', 'ExportNamedDeclaration', 'ExportAllDeclaration'].includes(node.type)
+      )
+        continue
       if (!node.source) continue
-      assert.ok(!node.source.value.startsWith('#'), 'private package imports must resolve before serving')
+      assert.ok(
+        !node.source.value.startsWith('#'),
+        'private package imports must resolve before serving',
+      )
       const target = new URL(node.source.value, url(server) + current)
       assert.equal(target.origin, url(server))
       pending.push(target.pathname + target.search)
     }
   }
   assert.ok([...visited].some((item) => item.includes('esm-env')))
-  const effects = [...visited].filter((item) => item.endsWith('/internal/client/reactivity/effects.js'))
+  const effects = [...visited].filter((item) =>
+    item.endsWith('/internal/client/reactivity/effects.js'),
+  )
   assert.equal(effects.length, 1, 'mount and component helpers must share the effects runtime')
   const outside = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'nasti-unrelated-')))
   t.after(() => fs.rmSync(outside, { recursive: true, force: true }))
@@ -222,11 +253,12 @@ test('Svelte runtime sources keep canonical private imports and unhoisted depend
 for (const framework of ['svelte', 'preact']) {
   test(`${framework}: production client, CSS and runnable SSR build`, async (t) => {
     const f = fixture(t, framework)
-    const source = framework === 'svelte'
-      ? `import App from './App.svelte';
+    const source =
+      framework === 'svelte'
+        ? `import App from './App.svelte';
          import { render } from 'svelte/server';
          export const html = () => render(App).body;`
-      : `import { App } from './App';
+        : `import { App } from './App';
          import { render } from 'preact-render-to-string';
          export const html = () => render(<App />);`
     fs.writeFileSync(path.join(f.root, 'src/entry-server.tsx'), source)
@@ -234,11 +266,19 @@ for (const framework of ['svelte', 'preact']) {
     const dev = await server.ssrLoadModule('/src/entry-server.tsx')
     assert.match(dev.html(), /Count:/, 'the SSR dev module runner must execute framework output')
     const result = await build({
-      ...f.config, base: '/demo/', build: { sourcemap: true },
+      ...f.config,
+      base: '/demo/',
+      build: { sourcemap: true },
       environments: { ssr: { entry: 'src/entry-server.tsx' } },
     })
-    const client = result.output.filter((item) => item.type === 'chunk').map((item) => item.code).join('\n')
-    assert.doesNotMatch(client, /import\.meta\.hot|__PREFRESH__|\$RefreshReg\$|["'/]react\/jsx-runtime/)
+    const client = result.output
+      .filter((item) => item.type === 'chunk')
+      .map((item) => item.code)
+      .join('\n')
+    assert.doesNotMatch(
+      client,
+      /import\.meta\.hot|__PREFRESH__|\$RefreshReg\$|["'/]react\/jsx-runtime/,
+    )
     assert.ok(result.output.some((item) => item.fileName.endsWith('.map')))
     const html = fs.readFileSync(path.join(f.root, 'dist/index.html'), 'utf8')
     assert.match(html, /\/demo\/assets\//)
@@ -249,7 +289,10 @@ for (const framework of ['svelte', 'preact']) {
       assert.match(html, /stylesheet/)
     }
     const entry = await import(pathToFileURL(path.join(f.root, 'dist/ssr/entry-server.js')).href)
-    assert.match(entry.html(), new RegExp(`Nasti \\+ ${framework === 'svelte' ? 'Svelte' : 'Preact'}`))
+    assert.match(
+      entry.html(),
+      new RegExp(`Nasti \\+ ${framework === 'svelte' ? 'Svelte' : 'Preact'}`),
+    )
     assert.match(entry.html(), /Count:/)
   })
 
@@ -261,61 +304,81 @@ for (const framework of ['svelte', 'preact']) {
     assert.doesNotMatch(result.code, /__PREFRESH__|import\.meta\.hot\.accept|\$RefreshReg\$/)
   })
 
-  test(`${framework}: browser rendering, interaction and state-preserving HMR`, { skip: !browsers }, async (t) => {
-    const f = fixture(t, framework)
-    if (framework === 'preact') {
-      fs.writeFileSync(path.join(f.root, 'src/useCounter.ts'), `
+  test(
+    `${framework}: browser rendering, interaction and state-preserving HMR`,
+    { skip: !browsers },
+    async (t) => {
+      const f = fixture(t, framework)
+      if (framework === 'preact') {
+        fs.writeFileSync(
+          path.join(f.root, 'src/useCounter.ts'),
+          `
         import { useState } from 'preact/hooks';
         export function useCounter() {
           const [count, setCount] = useState(0);
           return [count, setCount] as const;
         }
-      `)
-      const app = path.join(f.root, 'src/App.tsx')
-      fs.writeFileSync(app, fs.readFileSync(app, 'utf8')
-        .replace("import { useState } from 'preact/hooks'", "import { useCounter } from './useCounter'")
-        .replace('useState<number>(0)', 'useCounter()'))
-    }
-    const server = await f.serve()
-    const require = createRequire(path.join(repo, 'playground/tanstack-react/package.json'))
-    const { chromium } = require('playwright')
-    const browser = await chromium.launch({
-      headless: true, executablePath: process.env.NASTI_CHROME_PATH || undefined,
-    })
-    t.after(() => browser.close())
-    const page = await browser.newPage()
-    const errors = []
-    page.on('pageerror', (error) => errors.push(error.message))
-    page.on('response', (response) => {
-      if (response.status() >= 400) errors.push(`HTTP ${response.status()}: ${response.url()}`)
-    })
-    await page.goto(url(server))
-    const button = page.getByRole('button')
-    await button.waitFor({ timeout: 10000 }).catch((cause) => {
-      throw new Error(`Failed to mount ${framework}: ${errors.join('\n')}`, { cause })
-    })
-    await button.click()
-    await button.click()
-    assert.equal(await button.textContent(), 'Count: 2')
-    let navigations = 0
-    page.on('framenavigated', () => navigations++)
-    const component = path.join(f.root, `src/App.${framework === 'svelte' ? 'svelte' : 'tsx'}`)
-    await edit(server, component, (source) => source.replace('Edit App', 'Updated App'))
-    await page.getByText(/Updated App/).waitFor()
-    assert.equal(await button.textContent(), 'Count: 2')
-    assert.equal(navigations, 0, 'component edits should not reload the page')
-    if (framework === 'svelte') {
-      await edit(server, component, (source) => source.replace('#ff3e00', '#0080ff'))
-      await page.waitForFunction(() => getComputedStyle(document.querySelector('button')).color === 'rgb(0, 128, 255)')
+      `,
+        )
+        const app = path.join(f.root, 'src/App.tsx')
+        fs.writeFileSync(
+          app,
+          fs
+            .readFileSync(app, 'utf8')
+            .replace(
+              "import { useState } from 'preact/hooks'",
+              "import { useCounter } from './useCounter'",
+            )
+            .replace('useState<number>(0)', 'useCounter()'),
+        )
+      }
+      const server = await f.serve()
+      const require = createRequire(path.join(repo, 'playground/tanstack-react/package.json'))
+      const { chromium } = require('playwright')
+      const browser = await chromium.launch({
+        headless: true,
+        executablePath: process.env.NASTI_CHROME_PATH || undefined,
+      })
+      t.after(() => browser.close())
+      const page = await browser.newPage()
+      const errors = []
+      page.on('pageerror', (error) => errors.push(error.message))
+      page.on('response', (response) => {
+        if (response.status() >= 400) errors.push(`HTTP ${response.status()}: ${response.url()}`)
+      })
+      await page.goto(url(server))
+      const button = page.getByRole('button')
+      await button.waitFor({ timeout: 10000 }).catch((cause) => {
+        throw new Error(`Failed to mount ${framework}: ${errors.join('\n')}`, { cause })
+      })
+      await button.click()
+      await button.click()
       assert.equal(await button.textContent(), 'Count: 2')
-    } else {
-      await edit(server, path.join(f.root, 'src/useCounter.ts'),
-        (source) => source.replace('return [count,', 'return [count * 10,'))
-      await page.waitForFunction(() => document.querySelector('button').textContent === 'Count: 20')
-      assert.equal(navigations, 0, 'custom Hook edits should propagate without reloading')
-    }
-    assert.deepEqual(errors, [])
-  })
+      let navigations = 0
+      page.on('framenavigated', () => navigations++)
+      const component = path.join(f.root, `src/App.${framework === 'svelte' ? 'svelte' : 'tsx'}`)
+      await edit(server, component, (source) => source.replace('Edit App', 'Updated App'))
+      await page.getByText(/Updated App/).waitFor()
+      assert.equal(await button.textContent(), 'Count: 2')
+      assert.equal(navigations, 0, 'component edits should not reload the page')
+      if (framework === 'svelte') {
+        await edit(server, component, (source) => source.replace('#ff3e00', '#0080ff'))
+        await page.waitForFunction(
+          () => getComputedStyle(document.querySelector('button')).color === 'rgb(0, 128, 255)',
+        )
+        assert.equal(await button.textContent(), 'Count: 2')
+      } else {
+        await edit(server, path.join(f.root, 'src/useCounter.ts'), (source) =>
+          source.replace('return [count,', 'return [count * 10,'),
+        )
+        await page.waitForFunction(
+          () => document.querySelector('button').textContent === 'Count: 20',
+        )
+        assert.equal(navigations, 0, 'custom Hook edits should propagate without reloading')
+      }
+      assert.deepEqual(errors, [])
+    },
+  )
 }
 
 test('Svelte compiler is resolved from the consuming workspace with an actionable error', async (t) => {
@@ -328,5 +391,8 @@ test('Svelte compiler is resolved from the consuming workspace with an actionabl
     await server.close()
     fs.rmSync(root, { recursive: true, force: true })
   })
-  await assert.rejects(server.transformRequest('/src/App.svelte'), /svelte\/compiler.*Install it in the consuming workspace/)
+  await assert.rejects(
+    server.transformRequest('/src/App.svelte'),
+    /svelte\/compiler.*Install it in the consuming workspace/,
+  )
 })

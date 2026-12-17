@@ -79,21 +79,16 @@ export function rsc(options: RscPluginOptions = {}): NastiPlugin {
       const root = path.resolve(config.root ?? '.')
       const include = options.include ?? config.react?.include ?? /\.[tj]sx?$/
       const exclude = options.exclude ?? config.react?.exclude ?? /node_modules/
-      const discoveredClients = env.command === 'build'
-        ? discoverDirectiveModules(root, options.scanDirectories, include, exclude)
-        : []
+      const discoveredClients =
+        env.command === 'build'
+          ? discoverDirectiveModules(root, options.scanDirectories, include, exclude)
+          : []
       for (const item of discoveredClients) {
         if (item.module.useClient) {
-          clientReferences.set(
-            item.id,
-            new Set(item.module.exports.map((entry) => entry.exported)),
-          )
+          clientReferences.set(item.id, new Set(item.module.exports.map((entry) => entry.exported)))
         }
         if (item.module.useServer) {
-          serverReferences.set(
-            item.id,
-            new Set(item.module.exports.map((entry) => entry.exported)),
-          )
+          serverReferences.set(item.id, new Set(item.module.exports.map((entry) => entry.exported)))
         }
       }
 
@@ -171,7 +166,9 @@ export function rsc(options: RscPluginOptions = {}): NastiPlugin {
       const module = scanModule(cleanId, code)
       if (!module) return null
       if (module.useClient && module.useServer) {
-        throw new Error(`[nasti:rsc] ${displayId(resolvedConfig.root, cleanId)} cannot contain both "use client" and "use server"`)
+        throw new Error(
+          `[nasti:rsc] ${displayId(resolvedConfig.root, cleanId)} cannot contain both "use client" and "use server"`,
+        )
       }
 
       const moduleId = referenceModuleId(resolvedConfig.root, cleanId)
@@ -243,9 +240,7 @@ function scanModule(filename: string, code: string): ScannedModule | null {
   for (const statement of parsed.module.staticExports) {
     for (const entry of statement.entries) {
       if (entry.isType) continue
-      const exported = entry.exportName.kind === 'Default'
-        ? 'default'
-        : entry.exportName.name
+      const exported = entry.exportName.kind === 'Default' ? 'default' : entry.exportName.name
       if (!exported) {
         throw new Error(
           `[nasti:rsc] ${filename} uses export * inside an RSC directive module; ` +
@@ -254,7 +249,7 @@ function scanModule(filename: string, code: string): ScannedModule | null {
       }
       exports.push({
         exported,
-        local: entry.localName.kind === 'Name' ? entry.localName.name ?? undefined : undefined,
+        local: entry.localName.kind === 'Name' ? (entry.localName.name ?? undefined) : undefined,
         reexported: entry.moduleRequest !== null,
       })
     }
@@ -400,7 +395,8 @@ function discoverDirectiveModules(
 
   function walk(directory: string): void {
     for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
-      if (entry.name === 'node_modules' || entry.name === '.git' || entry.name === '.nasti') continue
+      if (entry.name === 'node_modules' || entry.name === '.git' || entry.name === '.nasti')
+        continue
       const id = path.join(directory, entry.name)
       if (entry.isDirectory()) {
         walk(id)
@@ -419,10 +415,7 @@ function collectClientSeeds(
   client: { entry?: string | string[]; html?: string },
   configured: string | string[] | undefined,
 ): string[] {
-  const explicit = [
-    ...normalizeEntries(client.entry),
-    ...normalizeEntries(configured),
-  ]
+  const explicit = [...normalizeEntries(client.entry), ...normalizeEntries(configured)]
   if (explicit.length > 0) return explicit
 
   const htmlFile = path.resolve(root, client.html ?? 'index.html')
@@ -432,13 +425,20 @@ function collectClientSeeds(
     const entries = [...html.matchAll(/<script[^>]+src=["']([^"']+)["'][^>]*>/gi)]
       .map((match) => match[1]?.split(/[?#]/, 1)[0])
       .filter((entry): entry is string => !!entry && !entry.startsWith('http'))
-      .map((entry) => entry.startsWith('/')
-        ? path.resolve(root, entry.slice(1))
-        : path.resolve(htmlDir, entry))
+      .map((entry) =>
+        entry.startsWith('/') ? path.resolve(root, entry.slice(1)) : path.resolve(htmlDir, entry),
+      )
     if (entries.length > 0) return entries
   }
 
-  for (const entry of ['src/main.ts', 'src/main.tsx', 'src/main.js', 'src/index.ts', 'src/index.tsx', 'src/index.js']) {
+  for (const entry of [
+    'src/main.ts',
+    'src/main.tsx',
+    'src/main.js',
+    'src/index.ts',
+    'src/index.tsx',
+    'src/index.js',
+  ]) {
     if (fs.existsSync(path.resolve(root, entry))) return [entry]
   }
   return []

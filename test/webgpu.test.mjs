@@ -34,26 +34,42 @@ function fixture(t) {
   write(path.join(root, 'package.json'), '{"private":true,"type":"module"}')
   write(path.join(root, 'index.html'), '<script type="module" src="/src/main.js"></script>')
   write(path.join(root, 'src/shader.wgsl'), plainShader)
-  write(path.join(shaders, 'package.json'), JSON.stringify({
-    name: '@fixture/shaders', type: 'module', exports: './index.js',
-  }))
+  write(
+    path.join(shaders, 'package.json'),
+    JSON.stringify({
+      name: '@fixture/shaders',
+      type: 'module',
+      exports: './index.js',
+    }),
+  )
   write(path.join(shaders, 'index.js'), 'export { default } from "./shader.wgsl";')
   write(path.join(shaders, 'shader.wgsl'), plainShader)
   fs.mkdirSync(path.join(root, 'node_modules/@fixture'), { recursive: true })
-  fs.symlinkSync(shaders, path.join(root, 'node_modules/@fixture/shaders'),
-    process.platform === 'win32' ? 'junction' : 'dir')
+  fs.symlinkSync(
+    shaders,
+    path.join(root, 'node_modules/@fixture/shaders'),
+    process.platform === 'win32' ? 'junction' : 'dir',
+  )
   t.after(async () => {
     for (const server of servers) await server.close()
     fs.rmSync(monorepo, { recursive: true, force: true })
   })
   const config = (plugins) => ({
-    root, configFile: false, framework: 'vue', logLevel: 'silent', plugins,
+    root,
+    configFile: false,
+    framework: 'vue',
+    logLevel: 'silent',
+    plugins,
     resolve: { alias: { '@shaders': shaders } },
     server: { port: 0, host: '127.0.0.1' },
     build: { minify: false },
   })
   return {
-    monorepo, root, shaders, write, config,
+    monorepo,
+    root,
+    shaders,
+    write,
+    config,
     async serve(plugins) {
       const server = await createServer(config(plugins))
       servers.push(server)
@@ -96,7 +112,10 @@ async function update(server, file, mutate, event = 'change') {
 }
 
 test('WebGPU playground disposes failed renders and defers successful cleanup until pagehide', async (t) => {
-  const source = fs.readFileSync(new URL('../playground/webgpu/src/main.ts', import.meta.url), 'utf-8')
+  const source = fs.readFileSync(
+    new URL('../playground/webgpu/src/main.ts', import.meta.url),
+    'utf-8',
+  )
   // Inject vgpu and shader bindings so the real playground runs without a GPU.
   const { code, errors } = transformSync('main.ts', source.replace(/^import .*$/gm, ''), {})
   assert.equal(errors.length, 0)
@@ -113,7 +132,7 @@ test('WebGPU playground disposes failed renders and defers successful cleanup un
       await runInNewContext(code, {
         Error,
         navigator: { gpu: {} },
-        document: { querySelector: (selector) => selector === '#status' ? status : {} },
+        document: { querySelector: (selector) => (selector === '#status' ? status : {}) },
         window: {
           addEventListener(...args) {
             step('pagehide')
@@ -124,7 +143,9 @@ test('WebGPU playground disposes failed renders and defers successful cleanup un
           step('init')
           return { dispose: () => step('dispose') }
         },
-        surface() { step('surface') },
+        surface() {
+          step('surface')
+        },
         effect() {
           step('effect')
           return { draw: () => step('draw') }
@@ -203,28 +224,38 @@ test('WebGPU dynamic imports inside template interpolations are rewritten withou
   f.write(path.join(f.root, 'src/main.js'), source)
   const server = await f.serve([webgpuPlugin()])
   const result = await server.transformRequest('/src/main.js')
-  assert.equal(result.code, source
-    .replaceAll("import('./shader.wgsl", "import('/src/shader.wgsl")
-    .replaceAll('import("./shader.wgsl', 'import("/src/shader.wgsl'))
+  assert.equal(
+    result.code,
+    source
+      .replaceAll("import('./shader.wgsl", "import('/src/shader.wgsl")
+      .replaceAll('import("./shader.wgsl', 'import("/src/shader.wgsl'),
+  )
   const main = server.moduleGraph.getModuleByUrl('/src/main.js')
   assert.deepEqual([...main.importedModules].map((mod) => mod.url).sort(), [
-    '/src/shader.wgsl', '/src/shader.wgsl?raw', '/src/shader.wgsl?url',
+    '/src/shader.wgsl',
+    '/src/shader.wgsl?raw',
+    '/src/shader.wgsl?url',
   ])
 })
 
 test('WebGPU build supports linked packages, aliases, raw imports, and base-prefixed shader URLs', async (t) => {
   const f = fixture(t)
-  f.write(path.join(f.root, 'src/main.js'), `
+  f.write(
+    path.join(f.root, 'src/main.js'),
+    `
 import shader from './shader.wgsl';
 import workspaceShader from '@fixture/shaders';
 import raw from '@shaders/shader.wgsl?raw';
 import url from '@shaders/shader.wgsl?url';
 globalThis.__nastiGpuBuild = { shader, workspaceShader, raw, url };
-`)
+`,
+  )
   const result = await build({ ...f.config([webgpuPlugin()]), base: '/demo/' })
   const entry = result.output.find((item) => item.type === 'chunk' && item.isEntry)
   await evaluate(entry.code)
-  t.after(() => { delete globalThis.__nastiGpuBuild })
+  t.after(() => {
+    delete globalThis.__nastiGpuBuild
+  })
   const { shader, workspaceShader, raw, url } = globalThis.__nastiGpuBuild
   assert.equal(shader, plainShader)
   assert.equal(workspaceShader, plainShader)
@@ -241,11 +272,14 @@ test('official vgpu plugin compiles transitive WGSL imports in dev and build wit
   f.write(path.join(f.root, 'src/color.wgsl'), colorModule('0.25'))
   f.write(path.join(f.shaders, 'shader.wgsl'), shaderEntry('./color.wgsl'))
   f.write(path.join(f.shaders, 'color.wgsl'), colorModule('0.75'))
-  f.write(path.join(f.root, 'src/main.js'), `
+  f.write(
+    path.join(f.root, 'src/main.js'),
+    `
 import shader from './shader.wgsl';
 import workspaceShader from '@fixture/shaders';
 globalThis.__nastiVgpuBuild = { shader, workspaceShader };
-`)
+`,
+  )
   const server = await f.serve([wgslVitePlugin()])
   const response = await fetch(baseUrl(server) + '/src/shader.wgsl', {
     headers: { 'sec-fetch-dest': 'script' },
@@ -261,7 +295,9 @@ globalThis.__nastiVgpuBuild = { shader, workspaceShader };
 
   const result = await build(f.config([wgslVitePlugin({ minify: true })]))
   await evaluate(result.output.find((item) => item.isEntry).code)
-  t.after(() => { delete globalThis.__nastiVgpuBuild })
+  t.after(() => {
+    delete globalThis.__nastiVgpuBuild
+  })
   assert.match(globalThis.__nastiVgpuBuild.shader.wgsl, /0\.25/)
   assert.match(globalThis.__nastiVgpuBuild.workspaceShader.wgsl, /0\.75/)
   assert.equal(globalThis.__nastiVgpuBuild.shader.reflection.entryPoints[0].name, 'main')
@@ -273,10 +309,13 @@ test('vgpu transitive inputs invalidate local shader entries and remove stale de
   const entry = path.join(f.root, 'src/shader.wgsl')
   f.write(color, colorModule('0.25'))
   f.write(entry, shaderEntry('../../../packages/shaders/color.wgsl'))
-  f.write(path.join(f.root, 'src/main.js'), `
+  f.write(
+    path.join(f.root, 'src/main.js'),
+    `
 import shader from './shader.wgsl';
 if (import.meta.hot) import.meta.hot.accept('./shader.wgsl', () => {});
-`)
+`,
+  )
   const server = await f.serve([wgslVitePlugin()])
   await server.transformRequest('/src/main.js')
   await server.transformRequest('/src/shader.wgsl')
@@ -284,11 +323,15 @@ if (import.meta.hot) import.meta.hot.accept('./shader.wgsl', () => {});
   const payload = await update(server, color, () => f.write(color, colorModule('0.5')))
   assert.equal(payload.type, 'update')
   assert.equal(payload.updates[0].acceptedPath, '/src/shader.wgsl')
-  assert.match((await evaluate((await server.transformRequest('/src/shader.wgsl')).code)).default.wgsl,
-    /return 0\.5/)
+  assert.match(
+    (await evaluate((await server.transformRequest('/src/shader.wgsl')).code)).default.wgsl,
+    /return 0\.5/,
+  )
 
   // A shader without imports no longer owns color.wgsl.
-  const removed = await update(server, entry, () => f.write(entry, '@compute @workgroup_size(1) fn main() {}'))
+  const removed = await update(server, entry, () =>
+    f.write(entry, '@compute @workgroup_size(1) fn main() {}'),
+  )
   assert.equal(removed.type, 'update')
   assert.equal(server.environments.client.pluginContainer.getModulesByWatchFile(color).size, 0)
 })
@@ -299,10 +342,13 @@ test('vgpu watch inputs cross package boundaries in prebundled workspace depende
   const shared = path.join(f.monorepo, 'shared/color.wgsl')
   f.write(shared, colorModule('0.125'))
   f.write(path.join(f.shaders, 'shader.wgsl'), shaderEntry('../../shared/color.wgsl'))
-  f.write(path.join(f.root, 'src/main.js'), `
+  f.write(
+    path.join(f.root, 'src/main.js'),
+    `
 import shader from '@fixture/shaders';
 if (import.meta.hot) import.meta.hot.accept('@fixture/shaders', () => {});
-`)
+`,
+  )
   const server = await f.serve([wgslVitePlugin()])
   await server.transformRequest('/src/main.js')
   await server.transformRequest('/@modules/@fixture/shaders')
@@ -344,7 +390,10 @@ test('vgpu dependency deletion reports an HMR error and recreation recovers', as
 
 test('vgpu concurrent transforms keep watch dependencies attached to their own entries', async (t) => {
   const f = fixture(t)
-  for (const [name, value] of [['a', '0.25'], ['b', '0.75']]) {
+  for (const [name, value] of [
+    ['a', '0.25'],
+    ['b', '0.75'],
+  ]) {
     f.write(path.join(f.root, `src/${name}.wgsl`), shaderEntry(`./${name}-color.wgsl`))
     f.write(path.join(f.root, `src/${name}-color.wgsl`), colorModule(value))
   }
@@ -354,38 +403,51 @@ test('vgpu concurrent transforms keep watch dependencies attached to their own e
     const owners = server.environments.client.pluginContainer.getModulesByWatchFile(
       path.join(f.root, `src/${name}-color.wgsl`),
     )
-    assert.deepEqual([...owners].map((mod) => mod.url), [`/src/${name}.wgsl`])
+    assert.deepEqual(
+      [...owners].map((mod) => mod.url),
+      [`/src/${name}.wgsl`],
+    )
   }
 })
 
-test('vgpu addWatchFile observes real edits outside app and linked package roots', { timeout: 10000 }, async (t) => {
-  const f = fixture(t)
-  const shared = path.join(f.monorepo, 'shared/color.wgsl')
-  f.write(shared, colorModule('0.25'))
-  f.write(path.join(f.root, 'src/shader.wgsl'), shaderEntry('../../../shared/color.wgsl'))
-  const server = await f.serve([wgslVitePlugin()])
-  await server.transformRequest('/src/shader.wgsl')
+test(
+  'vgpu addWatchFile observes real edits outside app and linked package roots',
+  { timeout: 10000 },
+  async (t) => {
+    const f = fixture(t)
+    const shared = path.join(f.monorepo, 'shared/color.wgsl')
+    f.write(shared, colorModule('0.25'))
+    f.write(path.join(f.root, 'src/shader.wgsl'), shaderEntry('../../../shared/color.wgsl'))
+    const server = await f.serve([wgslVitePlugin()])
+    await server.transformRequest('/src/shader.wgsl')
 
-  // Chokidar.add() scans asynchronously. Wait for this specific file to be
-  // watched, rather than racing a write against the additional-input scan.
-  const deadline = Date.now() + 5000
-  while (!server.watcher.getWatched()[path.dirname(shared)]?.includes(path.basename(shared))) {
-    assert.ok(Date.now() < deadline, 'addWatchFile must register an outside-root input')
-    await delay(10)
-  }
-  const payload = await update(server, shared, () => f.write(shared, colorModule('0.875')), null)
-  assert.equal(payload.type, 'full-reload')
-  const shader = (await evaluate((await server.transformRequest('/src/shader.wgsl')).code)).default
-  assert.match(shader.wgsl, /return 0\.875/)
-})
+    // Chokidar.add() scans asynchronously. Wait for this specific file to be
+    // watched, rather than racing a write against the additional-input scan.
+    const deadline = Date.now() + 5000
+    while (!server.watcher.getWatched()[path.dirname(shared)]?.includes(path.basename(shared))) {
+      assert.ok(Date.now() < deadline, 'addWatchFile must register an outside-root input')
+      await delay(10)
+    }
+    const payload = await update(server, shared, () => f.write(shared, colorModule('0.875')), null)
+    assert.equal(payload.type, 'full-reload')
+    const shader = (await evaluate((await server.transformRequest('/src/shader.wgsl')).code))
+      .default
+    assert.match(shader.wgsl, /return 0\.875/)
+  },
+)
 
 test('WebGPU opt-in type entry declares plain, raw and URL shader imports as strings', (t) => {
   const f = fixture(t)
   const repo = fileURLToPath(new URL('../', import.meta.url))
   fs.mkdirSync(path.join(f.root, 'node_modules/@nasti-toolchain'), { recursive: true })
-  fs.symlinkSync(repo, path.join(f.root, 'node_modules/@nasti-toolchain/nasti'),
-    process.platform === 'win32' ? 'junction' : 'dir')
-  f.write(path.join(f.root, 'src/types.ts'), `
+  fs.symlinkSync(
+    repo,
+    path.join(f.root, 'node_modules/@nasti-toolchain/nasti'),
+    process.platform === 'win32' ? 'junction' : 'dir',
+  )
+  f.write(
+    path.join(f.root, 'src/types.ts'),
+    `
 /// <reference types="@nasti-toolchain/nasti/webgpu" />
 import shader from './shader.wgsl';
 import raw from './shader.wgsl?raw';
@@ -393,11 +455,26 @@ import url from './shader.wgsl?url';
 const sources: string[] = [shader, raw, url];
 // @ts-expect-error shader imports must not be typed as any
 const invalid: number = shader;
-`)
+`,
+  )
   const require = createRequire(import.meta.url)
-  execFileSync(process.execPath, [
-    require.resolve('typescript/bin/tsc'), '--noEmit', '--strict', '--skipLibCheck',
-    '--module', 'ESNext', '--moduleResolution', 'bundler', '--target', 'ES2022',
-    '--types', '@nasti-toolchain/nasti/webgpu', path.join(f.root, 'src/types.ts'),
-  ], { cwd: f.root, stdio: 'pipe' })
+  execFileSync(
+    process.execPath,
+    [
+      require.resolve('typescript/bin/tsc'),
+      '--noEmit',
+      '--strict',
+      '--skipLibCheck',
+      '--module',
+      'ESNext',
+      '--moduleResolution',
+      'bundler',
+      '--target',
+      'ES2022',
+      '--types',
+      '@nasti-toolchain/nasti/webgpu',
+      path.join(f.root, 'src/types.ts'),
+    ],
+    { cwd: f.root, stdio: 'pipe' },
+  )
 })

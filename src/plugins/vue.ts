@@ -9,12 +9,7 @@ import type {
   VueSfcSourceTransform,
   VueSfcTransformContext,
 } from '../types.js'
-import {
-  SourceMapConsumer,
-  SourceMapGenerator,
-  SourceNode,
-  type RawSourceMap,
-} from 'source-map-js'
+import { SourceMapConsumer, SourceMapGenerator, SourceNode, type RawSourceMap } from 'source-map-js'
 import { isCurrentTransform } from '../core/plugin-container.js'
 import { resolveProjectImport } from '../core/project-import.js'
 import { transformCode } from '../core/transformer.js'
@@ -52,19 +47,14 @@ async function loadVueCompiler(): Promise<VueCompilerSfc | null> {
   }
 }
 
-export function vuePlugin(
-  config: ResolvedConfig,
-  environmentName = 'client',
-): NastiPlugin {
+export function vuePlugin(config: ResolvedConfig, environmentName = 'client'): NastiPlugin {
   const isDev = config.command === 'serve'
-  const descriptorCache = new Map<
-    string,
-    { descriptor: any; sourceMap?: unknown }
-  >()
+  const descriptorCache = new Map<string, { descriptor: any; sourceMap?: unknown }>()
   const vueOptions = config.environments[environmentName]?.vue ?? {}
-  const vize = vueOptions.compiler === 'vize'
-    ? createVizeCompiler(config, environmentName, vueOptions)
-    : undefined
+  const vize =
+    vueOptions.compiler === 'vize'
+      ? createVizeCompiler(config, environmentName, vueOptions)
+      : undefined
   const vizeStyleCache = new Map<string, string[]>()
   const sfcGenerations = new Map<string, number>()
   let vaporVersionCheck: Promise<void> | undefined
@@ -119,25 +109,28 @@ export function vuePlugin(
     }
   }
 
-  async function compileVize(
-    compile: NonNullable<typeof vize>,
-    source: string,
-    filename: string,
-  ) {
+  async function compileVize(compile: NonNullable<typeof vize>, source: string, filename: string) {
     const context = { filename, environmentName, type: 'sfc' } as const
     const transformed = await applySourceTransform(vueOptions.transformSfc, source, context)
     const scopeId = hashId(filename)
     const result = compile(
-      transformed.code, filename, `data-v-${scopeId}`,
+      transformed.code,
+      filename,
+      `data-v-${scopeId}`,
       !!config.build.sourcemap || transformed.map != null,
     )
     if (transformed.map != null && result.map == null) {
       warnUnchainableMap(context, 'Vize did not return an SFC map')
     }
     return {
-      code: result.code + styleImports(filename, result.styles.length) +
+      code:
+        result.code +
+        styleImports(filename, result.styles.length) +
         (isDev ? vueHmrCode(scopeId, result.component, 'reload') : ''),
-      map: result.map == null ? undefined : composeSourceMapChain([result.map, transformed.map], context),
+      map:
+        result.map == null
+          ? undefined
+          : composeSourceMapChain([result.map, transformed.map], context),
       dependencies: result.dependencies,
       styles: result.styles,
     }
@@ -166,44 +159,54 @@ export function vuePlugin(
       const [, filePath, indexStr] = match
       const index = parseInt(indexStr ?? '0', 10)
       if (vize) {
-        const styles = await loadStyleData(filePath, this.environment, vizeStyleCache, async (sourcePath, isCurrent) => {
-          const source = await readFile(sourcePath, 'utf8').catch((error) => {
-            if (error.code === 'ENOENT') return null
-            throw error
-          })
-          if (source == null || !isCurrent()) return null
-          return (await compileVize(vize, source, filePath)).styles
-        })
+        const styles = await loadStyleData(
+          filePath,
+          this.environment,
+          vizeStyleCache,
+          async (sourcePath, isCurrent) => {
+            const source = await readFile(sourcePath, 'utf8').catch((error) => {
+              if (error.code === 'ENOENT') return null
+              throw error
+            })
+            if (source == null || !isCurrent()) return null
+            return (await compileVize(vize, source, filePath)).styles
+          },
+        )
         return styles?.[index] ?? null
       }
 
       const compilerPromise = loadVueCompiler()
-      const cached = await loadStyleData(filePath, this.environment, descriptorCache, async (sourcePath, isCurrent) => {
-        const sfc = await compilerPromise
-        if (!sfc || !isCurrent()) return null
-        // 直接请求子模块（如 dev 冷启动 / 缓存失效）时按需重新解析父 SFC
-        try {
-          const rawSource = await readFile(sourcePath, 'utf8')
-          if (!isCurrent()) return null
-          const transformedSfc = await applySourceTransform(
-            vueOptions.transformSfc,
-            rawSource,
-            { filename: filePath, environmentName, type: 'sfc' },
-          )
-          const parsed = sfc.parse(transformedSfc.code, {
-            ...vueOptions.parse,
-            filename: filePath,
-            sourceMap: true,
-          })
-          if (parsed.errors.length) return null
-          return {
-            descriptor: parsed.descriptor,
-            sourceMap: transformedSfc.map,
+      const cached = await loadStyleData(
+        filePath,
+        this.environment,
+        descriptorCache,
+        async (sourcePath, isCurrent) => {
+          const sfc = await compilerPromise
+          if (!sfc || !isCurrent()) return null
+          // 直接请求子模块（如 dev 冷启动 / 缓存失效）时按需重新解析父 SFC
+          try {
+            const rawSource = await readFile(sourcePath, 'utf8')
+            if (!isCurrent()) return null
+            const transformedSfc = await applySourceTransform(vueOptions.transformSfc, rawSource, {
+              filename: filePath,
+              environmentName,
+              type: 'sfc',
+            })
+            const parsed = sfc.parse(transformedSfc.code, {
+              ...vueOptions.parse,
+              filename: filePath,
+              sourceMap: true,
+            })
+            if (parsed.errors.length) return null
+            return {
+              descriptor: parsed.descriptor,
+              sourceMap: transformedSfc.map,
+            }
+          } catch {
+            return null
           }
-        } catch {
-          return null
-        }
-      })
+        },
+      )
       if (!cached) return null
 
       const sfc = await compilerPromise
@@ -219,14 +222,14 @@ export function vuePlugin(
         { filename: filePath, environmentName, type: 'style', index },
       )
       const wantsStyleSourceMap =
-        !!config.build.sourcemap ||
-        transformedStyle.map != null ||
-        sfcSourceMap != null
+        !!config.build.sourcemap || transformedStyle.map != null || sfcSourceMap != null
       const styleInputMap = wantsStyleSourceMap
-        ? composeSourceMapChain(
-            [transformedStyle.map, style.map, sfcSourceMap],
-            { filename: filePath, environmentName, type: 'style', index },
-          )
+        ? composeSourceMapChain([transformedStyle.map, style.map, sfcSourceMap], {
+            filename: filePath,
+            environmentName,
+            type: 'style',
+            index,
+          })
         : undefined
       const result = await sfc.compileStyleAsync({
         ...vueOptions.style,
@@ -246,7 +249,7 @@ export function vuePlugin(
       }
       return wantsStyleSourceMap
         ? { code: result.code as string, map: result.map }
-        : result.code as string
+        : (result.code as string)
     },
 
     async transform(code, id) {
@@ -264,16 +267,18 @@ export function vuePlugin(
 
       const sfc = await loadVueCompiler()
       if (!sfc) {
-        console.warn('[nasti:vue] @vue/compiler-sfc not found. Install it: npm install @vue/compiler-sfc')
+        console.warn(
+          '[nasti:vue] @vue/compiler-sfc not found. Install it: npm install @vue/compiler-sfc',
+        )
         return null
       }
 
       // 解析 SFC
-      const transformedSfc = await applySourceTransform(
-        vueOptions.transformSfc,
-        code,
-        { filename: id, environmentName, type: 'sfc' },
-      )
+      const transformedSfc = await applySourceTransform(vueOptions.transformSfc, code, {
+        filename: id,
+        environmentName,
+        type: 'sfc',
+      })
       code = transformedSfc.code
       const { descriptor, errors } = sfc.parse(code, {
         ...vueOptions.parse,
@@ -296,8 +301,7 @@ export function vuePlugin(
         })
       }
       const scopeId = hashId(id)
-      const wantsSourceMap =
-        !!config.build.sourcemap || transformedSfc.map != null
+      const wantsSourceMap = !!config.build.sourcemap || transformedSfc.map != null
       const vapor = resolveVaporMode(descriptor, vueOptions, sfc, config)
       if (vapor && sfc.version) {
         await (vaporVersionCheck ??= warnOnVaporVersionMismatch(config, sfc.version))
@@ -323,10 +327,11 @@ export function vuePlugin(
         })
         scriptCode = compiled.content
         scriptBindings = compiled.bindings
-        scriptMap = composeSourceMapChain(
-          [compiled.map, transformedSfc.map],
-          { filename: id, environmentName, type: 'sfc' },
-        )
+        scriptMap = composeSourceMapChain([compiled.map, transformedSfc.map], {
+          filename: id,
+          environmentName,
+          type: 'sfc',
+        })
         if (transformedSfc.map != null && scriptMap == null) {
           warnUnchainableMap(
             { filename: id, environmentName, type: 'sfc' },
@@ -341,8 +346,7 @@ export function vuePlugin(
       let templateMultiRoot: boolean | undefined
       const scriptSetupIsInline =
         !!descriptor.scriptSetup && vueOptions.script?.inlineTemplate !== false
-      const isTemplateOnlyVapor =
-        vapor && !descriptor.script && !descriptor.scriptSetup
+      const isTemplateOnlyVapor = vapor && !descriptor.script && !descriptor.scriptSetup
       if (descriptor.template && !scriptSetupIsInline) {
         const transformedTemplate = await applySourceTransform(
           vueOptions.transformTemplate,
@@ -350,15 +354,10 @@ export function vuePlugin(
           { filename: id, environmentName, type: 'template' },
         )
         const templateInputMap = composeSourceMapChain(
-          [
-            transformedTemplate.map,
-            descriptor.template.map,
-            transformedSfc.map,
-          ],
+          [transformedTemplate.map, descriptor.template.map, transformedSfc.map],
           { filename: id, environmentName, type: 'template' },
         )
-        const customCompilerOptions =
-          vueOptions.template?.compilerOptions ?? {}
+        const customCompilerOptions = vueOptions.template?.compilerOptions ?? {}
         const compiled = sfc.compileTemplate({
           ...vueOptions.template,
           source: transformedTemplate.code,
@@ -370,18 +369,13 @@ export function vuePlugin(
             ...customCompilerOptions,
             // Vapor 在 bindingMetadata 缺失时需要空对象（与 Vite / compiler-sfc 一致）
             bindingMetadata:
-              customCompilerOptions.bindingMetadata ??
-              scriptBindings ??
-              (vapor ? {} : undefined),
+              customCompilerOptions.bindingMetadata ?? scriptBindings ?? (vapor ? {} : undefined),
             scopeId: `data-v-${scopeId}`,
           },
         })
         templateCode = compiled.code
         templateMultiRoot = compiled.multiRoot
-        if (
-          wantsSourceMap ||
-          transformedTemplate.map != null
-        ) {
+        if (wantsSourceMap || transformedTemplate.map != null) {
           templateMap = compiled.map
         }
         if (transformedTemplate.map != null && templateMap == null) {
@@ -398,10 +392,11 @@ export function vuePlugin(
       const outputNode = new SourceNode()
       let hasMappedOutput = false
       const append = (fragment: string, map?: unknown) => {
-        const normalizedMap = normalizeSourceMap(
-          map,
-          { filename: id, environmentName, type: 'sfc' },
-        )
+        const normalizedMap = normalizeSourceMap(map, {
+          filename: id,
+          environmentName,
+          type: 'sfc',
+        })
         if (!normalizedMap) {
           outputNode.add(fragment)
           return
@@ -419,17 +414,14 @@ export function vuePlugin(
         } catch (error) {
           warnUnchainableMap(
             { filename: id, environmentName, type: 'sfc' },
-            `source-map assembly failed: ${
-              error instanceof Error ? error.message : String(error)
-            }`,
+            `source-map assembly failed: ${error instanceof Error ? error.message : String(error)}`,
           )
           outputNode.add(fragment)
         }
       }
 
       append(
-        scriptCode ||
-          (vapor ? 'const __sfc__ = { __vapor: true }' : 'const __sfc__ = {}'),
+        scriptCode || (vapor ? 'const __sfc__ = { __vapor: true }' : 'const __sfc__ = {}'),
         scriptMap,
       )
 
@@ -466,9 +458,7 @@ export function vuePlugin(
       append('\nexport default __sfc__\n')
       const renderedOutput = outputNode.toStringWithSourceMap({ file: id })
       const output = renderedOutput.code
-      const outputMap = hasMappedOutput
-        ? renderedOutput.map.toJSON()
-        : undefined
+      const outputMap = hasMappedOutput ? renderedOutput.map.toJSON() : undefined
       if (transformedSfc.map != null && outputMap == null) {
         warnUnchainableMap(
           { filename: id, environmentName, type: 'sfc' },
@@ -487,15 +477,14 @@ export function vuePlugin(
           sourcemap: wantsSourceMap,
           target: config.build.target,
         })
-        const transpiledMap = transpiled.map
-          ? JSON.parse(transpiled.map)
-          : undefined
+        const transpiledMap = transpiled.map ? JSON.parse(transpiled.map) : undefined
         return {
           code: transpiled.code,
-          map: composeSourceMapChain(
-            [transpiledMap, outputMap],
-            { filename: id, environmentName, type: 'sfc' },
-          ),
+          map: composeSourceMapChain([transpiledMap, outputMap], {
+            filename: id,
+            environmentName,
+            type: 'sfc',
+          }),
         }
       }
 
@@ -561,8 +550,7 @@ function resolveVaporMode(
   config: ResolvedConfig,
 ): boolean {
   const requested =
-    !!descriptor.vapor ||
-    (!!vueOptions.features?.vapor && canForceVaporMode(descriptor))
+    !!descriptor.vapor || (!!vueOptions.features?.vapor && canForceVaporMode(descriptor))
   if (!requested) return false
 
   if (!supportsVaporCompiler(sfc)) {
@@ -577,7 +565,10 @@ function resolveVaporMode(
   return true
 }
 
-async function warnOnVaporVersionMismatch(config: ResolvedConfig, compilerVersion: string): Promise<void> {
+async function warnOnVaporVersionMismatch(
+  config: ResolvedConfig,
+  compilerVersion: string,
+): Promise<void> {
   // A configured alias can point to a runtime other than the installed Vue package.
   if (config.resolve.alias.vue) return
 
@@ -676,27 +667,19 @@ function composeSourceMapChain(
         continue
       }
       const generator = SourceMapGenerator.fromSourceMap(consumer)
-      generator.applySourceMap(
-        new SourceMapConsumer(input),
-        consumer.sources[0],
-      )
+      generator.applySourceMap(new SourceMapConsumer(input), consumer.sources[0])
       composed = generator.toJSON()
     } catch (error) {
       warnUnchainableMap(
         context,
-        `source-map composition failed: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
+        `source-map composition failed: ${error instanceof Error ? error.message : String(error)}`,
       )
     }
   }
   return composed
 }
 
-function warnUnchainableMap(
-  context: VueSfcTransformContext,
-  reason: string,
-): void {
+function warnUnchainableMap(context: VueSfcTransformContext, reason: string): void {
   debug?.(
     `source map warning for ${context.filename} (${context.type}, ${context.environmentName}): ${reason}`,
   )

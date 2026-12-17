@@ -48,10 +48,7 @@ export function htmlPlugin(config: ResolvedConfig): NastiPlugin {
 }
 
 /** 处理 HTML，注入标签并重写 script src */
-export function processHtml(
-  html: string,
-  tags: HtmlTagDescriptor[],
-): string {
+export function processHtml(html: string, tags: HtmlTagDescriptor[]): string {
   const headPrepend = tags.filter((t) => t.injectTo === 'head-prepend')
   const head = tags.filter((t) => t.injectTo === 'head' || !t.injectTo)
   const bodyPrepend = tags.filter((t) => t.injectTo === 'body-prepend')

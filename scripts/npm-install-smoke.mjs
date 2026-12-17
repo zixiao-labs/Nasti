@@ -14,11 +14,12 @@ const write = (dir, name, content) => fs.writeFileSync(path.join(dir, name), con
 
 function npm(args, cwd) {
   // Windows invokes npm.cmd through a shell, which joins args without quoting.
-  const npmArgs = process.platform === 'win32'
-    ? args.map((arg) => arg.includes(' ') ? `"${arg}"` : arg)
-    : args
+  const npmArgs =
+    process.platform === 'win32' ? args.map((arg) => (arg.includes(' ') ? `"${arg}"` : arg)) : args
   return execFileSync('npm', [...npmArgs, '--loglevel=error'], {
-    cwd, encoding: 'utf8', timeout: 180000,
+    cwd,
+    encoding: 'utf8',
+    timeout: 180000,
     shell: process.platform === 'win32',
   })
 }
@@ -26,38 +27,65 @@ function npm(args, cwd) {
 try {
   // A tarball, not a file:directory link, prevents workspace dependencies from
   // hiding missing peers or selecting the root's development compiler.
-  const [packed] = JSON.parse(npm(['pack', '--json', '--ignore-scripts', '--pack-destination', root], repo))
-  assert.ok(packed.files.some(({ path }) => path === 'skills/nasti/SKILL.md'),
-    'npm tarball must include the Nasti agent skill at the path pnpm discovers')
+  const [packed] = JSON.parse(
+    npm(['pack', '--json', '--ignore-scripts', '--pack-destination', root], repo),
+  )
+  assert.ok(
+    packed.files.some(({ path }) => path === 'skills/nasti/SKILL.md'),
+    'npm tarball must include the Nasti agent skill at the path pnpm discovers',
+  )
   const tarball = path.join(root, packed.filename)
   console.log(`Checking ${pkg.name}@${pkg.version} with npm ${npm(['--version'], root).trim()}`)
 
   // Cover the entire peer range. npm 10 also checks the optional
   // Redact → vinext → Vite React plugin peer chain during resolution.
   const compilerVersions = [
-    '0.152.0', '0.153.0', '0.154.0', '0.155.0', '0.156.0', '0.157.0', '0.158.0',
-    '0.162.0', '0.163.0',
+    '0.152.0',
+    '0.153.0',
+    '0.154.0',
+    '0.155.0',
+    '0.156.0',
+    '0.157.0',
+    '0.158.0',
+    '0.162.0',
+    '0.163.0',
   ]
   for (const compiler of [null, ...compilerVersions]) {
     const name = compiler ? `compiler-${compiler}` : 'plain-react'
     const app = path.join(root, name)
     fs.mkdirSync(app)
-    write(app, 'package.json', JSON.stringify({
-      name, private: true, type: 'module',
-      dependencies: { react: '19.3.1', 'react-dom': '19.3.1' },
-      devDependencies: {
-        [pkg.name]: `file:${tarball}`,
-        ...(compiler ? { 'oxc-transform-react': compiler } : {}),
-      },
-    }))
+    write(
+      app,
+      'package.json',
+      JSON.stringify({
+        name,
+        private: true,
+        type: 'module',
+        dependencies: { react: '19.3.1', 'react-dom': '19.3.1' },
+        devDependencies: {
+          [pkg.name]: `file:${tarball}`,
+          ...(compiler ? { 'oxc-transform-react': compiler } : {}),
+        },
+      }),
+    )
 
     // Explicitly defeat inherited workaround settings and retain native optional
     // bindings. Strict peer checks must succeed without --force or legacy mode.
-    npm([
-      'install', '--no-audit', '--no-fund',
-      '--legacy-peer-deps=false', '--force=false', '--strict-peer-deps',
-      '--include=dev', '--include=optional', '--include=peer', '--ignore-scripts=false',
-    ], app)
+    npm(
+      [
+        'install',
+        '--no-audit',
+        '--no-fund',
+        '--legacy-peer-deps=false',
+        '--force=false',
+        '--strict-peer-deps',
+        '--include=dev',
+        '--include=optional',
+        '--include=peer',
+        '--ignore-scripts=false',
+      ],
+      app,
+    )
 
     const lock = JSON.parse(fs.readFileSync(path.join(app, 'package-lock.json'), 'utf8'))
     assert.equal(lock.packages[`node_modules/${pkg.name}`].version, pkg.version)
@@ -72,15 +100,30 @@ try {
       assert.equal(lock.packages['node_modules/oxc-transform-react'].version, compiler)
     }
 
-    write(app, 'index.html', '<div id="app"></div><script type="module" src="/main.tsx"></script>\n')
-    write(app, 'main.tsx', [
-      'import { createRoot } from "react-dom/client";',
-      'import { App } from "./App";',
-      'createRoot(document.getElementById("app")!).render(<App name="npm smoke" />);',
-      '',
-    ].join('\n'))
-    write(app, 'App.tsx', 'export function App({ name }: { name: string }) { return <h1>{name}</h1> }\n')
-    write(app, 'smoke.mjs', `
+    write(
+      app,
+      'index.html',
+      '<div id="app"></div><script type="module" src="/main.tsx"></script>\n',
+    )
+    write(
+      app,
+      'main.tsx',
+      [
+        'import { createRoot } from "react-dom/client";',
+        'import { App } from "./App";',
+        'createRoot(document.getElementById("app")!).render(<App name="npm smoke" />);',
+        '',
+      ].join('\n'),
+    )
+    write(
+      app,
+      'App.tsx',
+      'export function App({ name }: { name: string }) { return <h1>{name}</h1> }\n',
+    )
+    write(
+      app,
+      'smoke.mjs',
+      `
       import assert from 'node:assert/strict'
       import fs from 'node:fs'
       import { build, createServer } from '${pkg.name}'
@@ -106,7 +149,8 @@ try {
       } finally {
         await server.close()
       }
-    `)
+    `,
+    )
     // A separate process imports the packed package and its own compiler version,
     // never the repository's already-cached compiler module.
     execFileSync(process.execPath, ['smoke.mjs'], { cwd: app, stdio: 'inherit', timeout: 60000 })

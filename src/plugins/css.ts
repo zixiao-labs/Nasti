@@ -51,9 +51,7 @@ export function cssPlugin(
       const escaped = JSON.stringify(rewritten)
       const normalizedId = normalizeCssModuleId(id)
       const cssModule = { id: normalizedId, source: code, code: rewritten }
-      const map = config.build.sourcemap
-        ? createIdentitySourceMap(code, id)
-        : undefined
+      const map = config.build.sourcemap ? createIdentitySourceMap(code, id) : undefined
       engine?.modules.set(normalizedId, cssModule)
       this.environment?.setCssModule?.(cssModule)
 

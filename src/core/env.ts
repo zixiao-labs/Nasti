@@ -11,12 +11,7 @@ export interface EnvRecord {
  *   .env < .env.[mode] < .env.local < .env.[mode].local
  */
 export function loadEnv(mode: string, root: string, prefixes: string[]): EnvRecord {
-  const envFiles = [
-    '.env',
-    `.env.${mode}`,
-    '.env.local',
-    `.env.${mode}.local`,
-  ]
+  const envFiles = ['.env', `.env.${mode}`, '.env.local', `.env.${mode}.local`]
 
   const raw: EnvRecord = {}
 
@@ -32,8 +27,10 @@ export function loadEnv(mode: string, root: string, prefixes: string[]): EnvReco
       const key = trimmed.slice(0, eqIdx).trim()
       let value = trimmed.slice(eqIdx + 1).trim()
       // 去除引号
-      if ((value.startsWith('"') && value.endsWith('"')) ||
-          (value.startsWith("'") && value.endsWith("'"))) {
+      if (
+        (value.startsWith('"') && value.endsWith('"')) ||
+        (value.startsWith("'") && value.endsWith("'"))
+      ) {
         value = value.slice(1, -1)
       }
       raw[key] = value
