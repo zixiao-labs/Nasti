@@ -44,9 +44,18 @@ test('native Lynx background and main-thread environments build and aggregate in
       },
     }),
   )
-  fs.writeFileSync(path.join(runtimeRoot, 'background.js'), 'export const runtime = "BG_RUNTIME";\n')
-  fs.writeFileSync(path.join(runtimeRoot, 'main-thread.js'), 'export const runtime = "MT_RUNTIME";\n')
-  fs.writeFileSync(path.join(runtimeRoot, 'default.js'), 'export const runtime = "DEFAULT_RUNTIME";\n')
+  fs.writeFileSync(
+    path.join(runtimeRoot, 'background.js'),
+    'export const runtime = "BG_RUNTIME";\n',
+  )
+  fs.writeFileSync(
+    path.join(runtimeRoot, 'main-thread.js'),
+    'export const runtime = "MT_RUNTIME";\n',
+  )
+  fs.writeFileSync(
+    path.join(runtimeRoot, 'default.js'),
+    'export const runtime = "DEFAULT_RUNTIME";\n',
+  )
 
   fs.mkdirSync(path.join(root, 'dist'), { recursive: true })
   fs.writeFileSync(path.join(root, 'dist/stale.lynx.bundle'), 'stale')
@@ -87,10 +96,7 @@ test('native Lynx background and main-thread environments build and aggregate in
       events.push(`closeBundle:${this.environment.name}`)
     },
     afterBuildApp(results, _api, context) {
-      assert.deepEqual(
-        Object.keys(results).sort(),
-        [BACKGROUND, MAIN_THREAD].sort(),
-      )
+      assert.deepEqual(Object.keys(results).sort(), [BACKGROUND, MAIN_THREAD].sort())
       assert.equal(context.getResult('client'), undefined)
 
       const backgroundEntry = context.getEntry(BACKGROUND, 'entry')
@@ -172,21 +178,13 @@ test('native Lynx background and main-thread environments build and aggregate in
   })
 
   assert.deepEqual(result.output, [])
+  assert.deepEqual(Object.keys(result.environments).sort(), [BACKGROUND, MAIN_THREAD].sort())
+  assert.equal(result.environmentResults[BACKGROUND].entries.entry, `metadata/${BACKGROUND}.json`)
+  assert.equal(result.environmentResults[MAIN_THREAD].entries.entry, `metadata/${MAIN_THREAD}.json`)
   assert.deepEqual(
-    Object.keys(result.environments).sort(),
-    [BACKGROUND, MAIN_THREAD].sort(),
+    result.appOutput.map((artifact) => artifact.fileName),
+    ['app.native.lynx.bundle'],
   )
-  assert.equal(
-    result.environmentResults[BACKGROUND].entries.entry,
-    `metadata/${BACKGROUND}.json`,
-  )
-  assert.equal(
-    result.environmentResults[MAIN_THREAD].entries.entry,
-    `metadata/${MAIN_THREAD}.json`,
-  )
-  assert.deepEqual(result.appOutput.map((artifact) => artifact.fileName), [
-    'app.native.lynx.bundle',
-  ])
   assert.ok(fs.existsSync(path.join(root, 'dist/app.native.lynx.bundle')))
   assert.equal(fs.existsSync(path.join(root, 'dist/stale.lynx.bundle')), false)
 
@@ -240,39 +238,43 @@ test('output cleanup preserves environments with emptyOutDir disabled', async (t
   assert.equal(fs.existsSync(path.join(root, 'dist/eligible/stale.txt')), false)
 })
 
-test('app finalizer rejects dangling symlink paths', { skip: process.platform === 'win32' }, async (t) => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nasti-lynx-symlink-'))
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+test(
+  'app finalizer rejects dangling symlink paths',
+  { skip: process.platform === 'win32' },
+  async (t) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nasti-lynx-symlink-'))
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }))
 
-  fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ private: true }))
-  fs.mkdirSync(path.join(root, 'dist'))
-  const outside = path.join(root, 'outside/missing.lynx.bundle')
-  fs.symlinkSync(outside, path.join(root, 'dist/escape.lynx.bundle'))
+    fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ private: true }))
+    fs.mkdirSync(path.join(root, 'dist'))
+    const outside = path.join(root, 'outside/missing.lynx.bundle')
+    fs.symlinkSync(outside, path.join(root, 'dist/escape.lynx.bundle'))
 
-  await assert.rejects(
-    () =>
-      build({
-        root,
-        logLevel: 'silent',
-        build: { outDir: 'dist', emptyOutDir: false },
-        environments: { client: { buildEnabled: false } },
-        plugins: [
-          {
-            name: 'fixture:symlink-finalizer',
-            afterBuildApp(_results, _api, app) {
-              app.emitFile({
-                type: 'asset',
-                fileName: 'escape.lynx.bundle',
-                source: 'must-stay-inside-out-dir',
-              })
+    await assert.rejects(
+      () =>
+        build({
+          root,
+          logLevel: 'silent',
+          build: { outDir: 'dist', emptyOutDir: false },
+          environments: { client: { buildEnabled: false } },
+          plugins: [
+            {
+              name: 'fixture:symlink-finalizer',
+              afterBuildApp(_results, _api, app) {
+                app.emitFile({
+                  type: 'asset',
+                  fileName: 'escape.lynx.bundle',
+                  source: 'must-stay-inside-out-dir',
+                })
+              },
             },
-          },
-        ],
-      }),
-    /app artifact path cannot traverse a symlink/,
-  )
-  assert.equal(fs.existsSync(outside), false)
-})
+          ],
+        }),
+      /app artifact path cannot traverse a symlink/,
+    )
+    assert.equal(fs.existsSync(outside), false)
+  },
+)
 
 test('environment metadata rejects Windows absolute entry paths', async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nasti-lynx-entry-path-'))

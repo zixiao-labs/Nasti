@@ -53,13 +53,15 @@ export async function buildElectron(inlineConfig: NastiConfig = {}): Promise<Ele
   // ---- 1. 渲染进程（复用 Web 构建）----
   const rendererOutDir = path.join(outDir, 'renderer')
   const { build } = await import('./index.js')
-  await build(createElectronRendererConfig(config, inlineConfig, {
-    build: {
-      ...inlineConfig.build,
-      outDir: rendererOutDir,
-      emptyOutDir: false,
-    },
-  }))
+  await build(
+    createElectronRendererConfig(config, inlineConfig, {
+      build: {
+        ...inlineConfig.build,
+        outDir: rendererOutDir,
+        emptyOutDir: false,
+      },
+    }),
+  )
 
   // ---- 2. 主进程 ----
   const mainEntry = path.resolve(config.root, config.electron.main)
@@ -125,7 +127,7 @@ export function createElectronRendererConfig(
     framework: config.framework,
     base: config.base === '/' ? './' : config.base,
     environments: {
-      ...(inlineConfig.environments ?? {}),
+      ...inlineConfig.environments,
       client: {
         ...inlineClient,
         html: config.electron.renderer,
@@ -171,10 +173,13 @@ export function assertElectronVersion(config: ResolvedConfig): void {
   const min = config.electron.minVersion
   const installed = detectInstalledElectron(config.root)
   if (
-    installed !== null && installed < 28 &&
+    installed !== null &&
+    installed < 28 &&
     (config.electron.mainFormat === 'esm' || config.electron.preloadFormat === 'esm')
   ) {
-    throw new Error(`Electron ${installed} cannot load ESM main/preload scripts; Electron ≥ 28 is required.`)
+    throw new Error(
+      `Electron ${installed} cannot load ESM main/preload scripts; Electron ≥ 28 is required.`,
+    )
   }
   if (installed && installed < min) {
     console.warn(
@@ -186,7 +191,7 @@ export function assertElectronVersion(config: ResolvedConfig): void {
   if (config.electron.preloadFormat === 'esm') {
     config.logger.warn(
       'ESM preload requires sandbox: false; dynamic Node imports also require contextIsolation: true. ' +
-      'Nasti does not change BrowserWindow security preferences. Keep preloadFormat: "cjs" for sandboxed renderers.',
+        'Nasti does not change BrowserWindow security preferences. Keep preloadFormat: "cjs" for sandboxed renderers.',
     )
   }
 }

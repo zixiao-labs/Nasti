@@ -8,6 +8,7 @@ import { resolvePlugin } from '../plugins/resolve.js'
 import { transformCode, transformReactCode, shouldTransform } from '../core/transformer.js'
 import { loadEnv, buildEnvDefine, ssrDefineOverrides } from '../core/env.js'
 import { resolveMinifyOption } from '../core/minify.js'
+import { withRolldownLogger } from '../core/rolldown-logger.js'
 
 interface ElectronNodeOptions {
   outFile: string
@@ -39,13 +40,13 @@ export async function bundleElectronNode(
   } = config.build.rolldownOptions
 
   const bundle = await rolldown({
-    ...restInputOptions,
+    ...withRolldownLogger(config, restInputOptions),
     input: entry,
     platform: 'node',
     transform: {
       ...userTransform,
       target: config.electron.nodeTarget,
-      define: { ...(userTransform?.define ?? {}), ...envDefine },
+      define: { ...userTransform?.define, ...envDefine },
     },
     // 不继承 renderer 的 browser conditions。让 Rolldown 根据 import/require
     // 分别选择条件导出，尤其不能在 dev 中先用 require.resolve 抢走 ESM 入口。
@@ -56,10 +57,12 @@ export async function bundleElectronNode(
         'node',
         config.mode,
         // import/require 由 Rolldown 按导入种类添加；保留自定义条件。
-        ...config.resolve.conditions.filter((condition) =>
-          !['browser', 'import', 'require', 'default'].includes(condition)),
+        ...config.resolve.conditions.filter(
+          (condition) => !['browser', 'import', 'require', 'default'].includes(condition),
+        ),
       ],
-      mainFields: userResolve?.mainFields ?? config.resolve.mainFields.filter((field) => field !== 'browser'),
+      mainFields:
+        userResolve?.mainFields ?? config.resolve.mainFields.filter((field) => field !== 'browser'),
       extensionAlias: {
         '.js': ['.ts', '.tsx', '.js'],
         '.mjs': ['.mts', '.mjs'],
@@ -71,23 +74,24 @@ export async function bundleElectronNode(
       {
         name: 'nasti:oxc-transform',
         async transform(code, id) {
-          const result = config.framework === 'react'
-            ? await transformReactCode(id, code, {
-                react: config.react,
-                consumer: 'server',
-                development: config.mode === 'development',
-                sourcemap: !!sourcemap,
-                target: config.electron.nodeTarget,
-                onWarning: (message) => config.logger.warn(`[nasti:react] ${message}`),
-              })
-            : shouldTransform(id)
-              ? transformCode(id, code, {
+          const result =
+            config.framework === 'react'
+              ? await transformReactCode(id, code, {
+                  react: config.react,
+                  consumer: 'server',
+                  development: config.mode === 'development',
                   sourcemap: !!sourcemap,
-                  jsxRuntime: 'automatic',
-                  jsxImportSource: 'vue',
                   target: config.electron.nodeTarget,
+                  onWarning: (message) => config.logger.warn(`[nasti:react] ${message}`),
                 })
-              : null
+              : shouldTransform(id)
+                ? transformCode(id, code, {
+                    sourcemap: !!sourcemap,
+                    jsxRuntime: 'automatic',
+                    jsxImportSource: 'vue',
+                    target: config.electron.nodeTarget,
+                  })
+                : null
           if (!result) return null
           return { code: result.code, map: result.map ? JSON.parse(result.map) : undefined }
         },

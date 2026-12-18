@@ -19,9 +19,9 @@
     "@nasti-toolchain/nasti": "workspace:*",
     "@tanstack/router-generator": "1.169.1",
     "@tanstack/start-plugin-core": "1.173.1",
-    "@types/react": "^19.3.3",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
-    "playwright": "^1.65.2",
+    "playwright": "^1.66.0",
     "typescript": "^6.0.3"
   }
 }

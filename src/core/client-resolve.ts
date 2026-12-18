@@ -22,7 +22,10 @@ export async function resolveClientDependency(
   source: string,
   importer?: string,
 ): Promise<string | null> {
-  const result = await createClientResolver(resolve).async(importerDirectory(root, importer), source)
+  const result = await createClientResolver(resolve).async(
+    importerDirectory(root, importer),
+    source,
+  )
   return result.path ?? null
 }
 

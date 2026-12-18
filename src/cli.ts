@@ -27,9 +27,7 @@ function setupDebug(options: GlobalCLIOptions): void {
             .map((s) => (s.includes(':') ? s : `nasti:${s}`))
             .join(',')
         : 'nasti:*'
-    process.env.DEBUG = process.env.DEBUG
-      ? `${process.env.DEBUG},${namespaces}`
-      : namespaces
+    process.env.DEBUG = process.env.DEBUG ? `${process.env.DEBUG},${namespaces}` : namespaces
   }
   if (options.filter) {
     process.env.NASTI_DEBUG_FILTER = options.filter
@@ -274,7 +272,9 @@ cli
       const host = options.host === true ? '0.0.0.0' : (options.host ?? 'localhost')
 
       http.createServer(app).listen(port, host, () => {
-        logger.info(`\n  ${pc.cyan(pc.bold('NASTI'))} ${pc.cyan(`v${__NASTI_VERSION__}`)}  ${pc.dim('preview')}\n`)
+        logger.info(
+          `\n  ${pc.cyan(pc.bold('NASTI'))} ${pc.cyan(`v${__NASTI_VERSION__}`)}  ${pc.dim('preview')}\n`,
+        )
         printServerUrls(
           {
             local: [`http://localhost:${port}/`],

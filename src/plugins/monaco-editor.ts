@@ -178,7 +178,11 @@ export function monacoEditorPlugin(options: MonacoEditorPluginOptions = {}): Nas
       resolvedConfig = config
       // 用 monaco 版本号作为缓存桶，换版本自动重新打包，老缓存不污染
       const version = readMonacoVersion(config.root)
-      const key = crypto.createHash('sha1').update(version + '|' + publicPath).digest('hex').slice(0, 8)
+      const key = crypto
+        .createHash('sha1')
+        .update(version + '|' + publicPath)
+        .digest('hex')
+        .slice(0, 8)
       cacheDir = path.resolve(config.root, 'node_modules/.nasti/monaco', key)
     },
 
@@ -211,9 +215,7 @@ export function monacoEditorPlugin(options: MonacoEditorPluginOptions = {}): Nas
       void Promise.all(
         workers.map((w) =>
           buildWorker(w).catch((e: Error) => {
-            console.warn(
-              `[nasti:monaco-editor] worker build failed for "${w.label}": ${e.message}`,
-            )
+            console.warn(`[nasti:monaco-editor] worker build failed for "${w.label}": ${e.message}`)
           }),
         ),
       )
@@ -259,9 +261,7 @@ export function monacoEditorPlugin(options: MonacoEditorPluginOptions = {}): Nas
         tags.push({
           tag: 'script',
           attrs: { type: 'module' },
-          children:
-            `import * as monaco from 'monaco-editor';\n` +
-            `self.monaco = monaco;`,
+          children: `import * as monaco from 'monaco-editor';\n` + `self.monaco = monaco;`,
           injectTo: 'head',
         })
       }

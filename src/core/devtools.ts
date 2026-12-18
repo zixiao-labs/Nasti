@@ -23,7 +23,12 @@ export function tracePluginHook<T>(
       return result
     } finally {
       observer.emit({
-        type: 'plugin-hook', environment, plugin, hook, id, outcome,
+        type: 'plugin-hook',
+        environment,
+        plugin,
+        hook,
+        id,
+        outcome,
         durationMs: performance.now() - start,
       })
     }

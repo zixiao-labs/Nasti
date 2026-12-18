@@ -24,9 +24,15 @@ export function serveDevStatic(root: string, publicOnly = false) {
     } catch {
       return next()
     }
-    if (!pathname.startsWith('/') || /[\\\0?#]/.test(pathname) ||
-        pathname.split('/').includes('..') || pathname.startsWith('/@modules/') ||
-        pathname.startsWith('/@fs/') || isSensitiveDevPath(pathname)) return next()
+    if (
+      !pathname.startsWith('/') ||
+      /[\\\0?#]/.test(pathname) ||
+      pathname.split('/').includes('..') ||
+      pathname.startsWith('/@modules/') ||
+      pathname.startsWith('/@fs/') ||
+      isSensitiveDevPath(pathname)
+    )
+      return next()
 
     const target = path.resolve(mount, '.' + pathname)
     for (const ext of ['', '.html', '.htm']) {

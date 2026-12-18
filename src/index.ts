@@ -18,11 +18,7 @@ export { createTanStackStartPreview } from './server/start-preview.js'
 export { redact } from './plugins/redact.js'
 export type { RedactOptions } from './plugins/redact.js'
 export { rsc } from './plugins/rsc.js'
-export type {
-  RscPluginOptions,
-  RscManifest,
-  RscManifestReference,
-} from './plugins/rsc.js'
+export type { RscPluginOptions, RscManifest, RscManifestReference } from './plugins/rsc.js'
 
 // 2.0: Environment API + Logger
 export { NastiEnvironment, resolveEnvironmentPlugins } from './core/environment.js'
@@ -95,6 +91,7 @@ export type {
   CodeSplittingGroup,
   CodeSplittingNameFunction,
   ChunkingContext,
+  InlineChunksOptions,
 } from 'rolldown'
 export type {
   MonacoEditorPluginOptions,

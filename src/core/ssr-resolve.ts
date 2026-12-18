@@ -2,11 +2,9 @@ import path from 'node:path'
 import type { ResolveConfig } from '../types.js'
 
 export function getSsrConditions(conditions: string[]): string[] {
-  return [...new Set([
-    ...conditions.filter((condition) => condition !== 'require'),
-    'node',
-    'import',
-  ])]
+  return [
+    ...new Set([...conditions.filter((condition) => condition !== 'require'), 'node', 'import']),
+  ]
 }
 
 /** Use the same native package resolver and high-level options as SSR builds. */
@@ -32,9 +30,8 @@ export async function resolveSsrDependency(
       '.cjs': ['.cjs', '.cts'],
     },
   })
-  const directory = importer && path.isAbsolute(importer)
-    ? path.dirname(importer.split('?')[0])
-    : root
+  const directory =
+    importer && path.isAbsolute(importer) ? path.dirname(importer.split('?')[0]) : root
   const result = await resolver.async(directory, source)
   return result.path ?? null
 }

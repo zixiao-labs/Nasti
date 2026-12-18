@@ -137,7 +137,28 @@ export default defineConfig({
 })
 ```
 
-可从 `@nasti-toolchain/nasti` 导入 `CodeSplittingOptions`、`CodeSplittingGroup`、`CodeSplittingNameFunction`、`ChunkingContext` 类型，与 Rolldown 的定义保持一致：
+Rolldown 1.5 将 `experimentalInlineCommonChunks` 改名为 `inlineChunks`。
+它会把符合条件的小型公共 chunk 复制到引用方，保留动态导入边界。此优化默认关闭；
+启用时需使用 ESM 输出，显式设置 `preserveEntrySignatures: false` 或 `'exports-only'`，
+不要启用 `preserveModules`、`experimental.onDemandWrapping` 或关闭 `strictExecutionOrder`。
+例如，仅为浏览器构建开启：
+
+```ts
+export default defineConfig({
+  environments: {
+    client: {
+      build: {
+        rolldownOptions: {
+          preserveEntrySignatures: 'exports-only',
+          output: { codeSplitting: { inlineChunks: { maxSize: 10 * 1024 } } },
+        },
+      },
+    },
+  },
+})
+```
+
+可从 `@nasti-toolchain/nasti` 导入 `CodeSplittingOptions`、`CodeSplittingGroup`、`CodeSplittingNameFunction`、`ChunkingContext`、`InlineChunksOptions` 类型，与 Rolldown 的定义保持一致：
 
 ```ts
 import type { CodeSplittingOptions } from '@nasti-toolchain/nasti'
@@ -197,6 +218,11 @@ nasti electron [root] [--port 3000] [--no-spawn] [--no-restart]
 # Electron 生产构建（等价于 nasti build --target electron）
 nasti electron-build [root] [--outDir dist] [--minify | --no-minify]
 ```
+
+`nasti dev --bundle`（或 `experimental.bundledDev: true`）使用 Rolldown 1.5 的实验开发引擎。
+动态导入按需编译，默认运行时收到变更后刷新整页，不保留组件状态。若使用反向代理，
+请转发 WebSocket、`GET /__rolldown_hmr_patch.js` 和 `POST /__rolldown_hmr_have`，
+不要缓存响应。旧版 `id` / `clientId` 懒编译接口已移除。默认开发模式不受影响。
 
 开发服务器默认监听 `localhost`，默认不允许跨域读取。`--host` 会监听所有网卡，
 `server.cors: true` 会允许任意来源读取响应。仅在可信网络中按需开启，勿将开发服务器
@@ -348,8 +374,9 @@ const transformPlugin: NastiPlugin = {
 构建时，`resolveId`、`load`、`transform`、`buildStart`、`buildEnd`、
 `closeBundle`、`renderChunk`、`augmentChunkHash`、`generateBundle` 和 `onLog` 的对象式
 metadata 会转发给 Rolldown；开发管线对 `resolveId`、`load`、`transform` 应用
-`order` 和过滤条件。`renderChunk` 是构建期钩子。`sequential` 仅作为兼容 metadata
-接受：Rolldown 和 Nasti 的开发钩子均按顺序执行。
+`order` 和过滤条件。`renderChunk` 是构建期钩子。请移除 `sequential`，钩子始终按顺序执行。
+Rolldown 管线的 `resolveId` 可读取 `options.importerPhase`，`load` 和 `transform`
+可读取 `options.phase`。默认开发管线不提供这些额外信息，请使用可选链。
 
 ### 开发工具接口
 
@@ -426,8 +453,8 @@ Start 的当前验证基线为 React / Solid Start `1.170.1`，需要 Node `>=22
 第三方部署插件或 Vite 插件的框架专用钩子；手工 lazy routes 可以照常使用。
 
 开发构建只显示简短汇总，不计算 gzip 或对未压缩包打印生产体积告警。
-Rolldown 默认诊断遵循 Nasti 的 `logLevel` / `customLogger`，保留用户
-`onLog` / `onwarn` 的默认处理与升级为错误的能力。浏览器默认可见
+Rolldown 默认诊断遵循 Nasti 的 `logLevel` / `customLogger`。请使用 `onLog`
+处理日志或将警告升级为错误，旧配置中的 `onwarn` 仅作为兼容回调。浏览器默认可见
 `[nasti] connected.`、`[Fast Refresh] rebuilding` 和 `[Fast Refresh] done in …ms`；
 全页重载或更新失败不会输出刷新成功。
 `DEBUG=nasti:start` 可查看失效文件与 404 请求路径。应用应在根路由配置
@@ -1072,6 +1099,22 @@ monaco.editor.create(document.getElementById('editor')!, {
 ```
 
 > 详细说明见 [Monaco Editor 指南](https://nasti.zixiaolabs.com/pages/monaco.html)。
+
+## 本地开发与代码风格
+
+使用 Node.js 24.11+ 和 `package.json` 指定的 pnpm 版本，在仓库根目录运行：
+
+```sh
+pnpm install --frozen-lockfile
+pnpm lint          # Oxlint 检查；pnpm lint:fix 自动修复可安全处理的问题
+pnpm format        # Oxfmt 写回格式，使用两空格、单引号、无分号
+pnpm format:check  # 只检查，不改文件
+pnpm exec tsc --noEmit
+pnpm test
+```
+
+CI 会检查代码和格式。提交前请在根目录运行命令，以便覆盖源码、测试、脚本和
+workspace 示例。生成的路由、原生绑定声明和构建目录不参与检查。
 
 ## 发布与 Context7
 

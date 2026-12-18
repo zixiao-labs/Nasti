@@ -23,14 +23,17 @@ export async function dispatchFetch(
       if (Array.isArray(value)) value.forEach((item) => headers.append(name, item))
       else if (value !== undefined) headers.set(name, value)
     }
-    const request = new Request(new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`), {
-      method: req.method,
-      headers,
-      signal: controller.signal,
-      ...(!['GET', 'HEAD'].includes(req.method ?? 'GET')
-        ? { body: Readable.toWeb(req) as ReadableStream<Uint8Array>, duplex: 'half' }
-        : {}),
-    })
+    const request = new Request(
+      new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`),
+      {
+        method: req.method,
+        headers,
+        signal: controller.signal,
+        ...(!['GET', 'HEAD'].includes(req.method ?? 'GET')
+          ? { body: Readable.toWeb(req) as ReadableStream<Uint8Array>, duplex: 'half' }
+          : {}),
+      },
+    )
     const response = await fetch(request)
     res.statusCode = response.status
     response.headers.forEach((value, name) => {

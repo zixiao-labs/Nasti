@@ -10,22 +10,36 @@ import { buildElectron } from '../dist/index.js'
 
 const electron = process.argv[2]
 const packager = process.argv[3]
-if (!electron) throw new Error('Usage: node scripts/electron-smoke.mjs <electron-binary> [--napi | rust-packager-binary]')
+if (!electron)
+  throw new Error(
+    'Usage: node scripts/electron-smoke.mjs <electron-binary> [--napi | rust-packager-binary]',
+  )
 const execFileAsync = promisify(execFile)
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nasti-electron-smoke-'))
 const write = (name, content) => fs.writeFileSync(path.join(root, name), content)
 
 try {
-  write('package.json', JSON.stringify({ name: 'nasti-electron-smoke', version: '1.0.0', type: 'module' }))
-  write('index.html', '<html><div id="smoke">renderer-ready</div><script type="module" src="./renderer.js"></script></html>')
+  write(
+    'package.json',
+    JSON.stringify({ name: 'nasti-electron-smoke', version: '1.0.0', type: 'module' }),
+  )
+  write(
+    'index.html',
+    '<html><div id="smoke">renderer-ready</div><script type="module" src="./renderer.js"></script></html>',
+  )
   write('renderer.js', 'globalThis.rendererReady = true')
   write('legacy.cts', 'module.exports = require("node:path").basename("/smoke/cjs")')
   write('helper.mts', 'export const value: string = "esm-tla"')
-  write('preload.ts', `
+  write(
+    'preload.ts',
+    `
     import { contextBridge } from 'electron'
     contextBridge.exposeInMainWorld('smokeValue', 'sandboxed-preload')
-  `)
-  write('main.mts', `
+  `,
+  )
+  write(
+    'main.mts',
+    `
     import assert from 'node:assert/strict'
     import path from 'node:path'
     import { fileURLToPath } from 'node:url'
@@ -64,17 +78,26 @@ try {
     void app.whenReady().then(run).catch((error) => {
       console.error(error); app.exit(1)
     })
-  `)
+  `,
+  )
   const result = await buildElectron({
-    root, framework: 'vue', logLevel: 'silent',
+    root,
+    framework: 'vue',
+    logLevel: 'silent',
     electron: { main: 'main.mts', preload: 'preload.ts', mainFormat: 'esm' },
     build: { minify: false },
   })
   let entry = result.mainFile
   if (packager) {
-    write('dist/package.json', JSON.stringify({
-      name: 'nasti-electron-smoke', version: '1.0.0', type: 'module', main: 'main.mjs',
-    }))
+    write(
+      'dist/package.json',
+      JSON.stringify({
+        name: 'nasti-electron-smoke',
+        version: '1.0.0',
+        type: 'module',
+        main: 'main.mjs',
+      }),
+    )
     entry = path.join(root, 'app.asar')
     if (packager === '--napi') {
       const { pack } = await import('../packages/electron-packager/index.mjs')

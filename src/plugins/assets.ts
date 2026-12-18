@@ -5,10 +5,28 @@ import crypto from 'node:crypto'
 import type { NastiPlugin, ResolvedConfig } from '../types.js'
 
 const ASSET_EXTENSIONS = new Set([
-  '.png', '.jpg', '.jpeg', '.gif', '.svg', '.ico', '.webp', '.avif',
-  '.mp4', '.webm', '.ogg', '.mp3', '.wav', '.flac', '.aac',
-  '.woff', '.woff2', '.eot', '.ttf', '.otf',
-  '.pdf', '.txt',
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.gif',
+  '.svg',
+  '.ico',
+  '.webp',
+  '.avif',
+  '.mp4',
+  '.webm',
+  '.ogg',
+  '.mp3',
+  '.wav',
+  '.flac',
+  '.aac',
+  '.woff',
+  '.woff2',
+  '.eot',
+  '.ttf',
+  '.otf',
+  '.pdf',
+  '.txt',
 ])
 
 export function assetsPlugin(config: ResolvedConfig): NastiPlugin {
@@ -49,7 +67,8 @@ export function assetsPlugin(config: ResolvedConfig): NastiPlugin {
         if (config.command === 'serve') {
           // Workspace assets outside root need the same guarded /@fs/ URL as modules.
           const relative = path.relative(config.root, file).replace(/\\/g, '/')
-          const outsideRoot = relative === '..' || relative.startsWith('../') || path.isAbsolute(relative)
+          const outsideRoot =
+            relative === '..' || relative.startsWith('../') || path.isAbsolute(relative)
           const url = outsideRoot
             ? '/@fs/' + file.replace(/\\/g, '/').replace(/^\//, '')
             : '/' + relative

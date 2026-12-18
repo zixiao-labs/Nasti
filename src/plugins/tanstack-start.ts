@@ -4,9 +4,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { randomUUID } from 'node:crypto'
 import { isBuiltin } from 'node:module'
-import type {
-  DevServer, EnvironmentBuildOutput, NastiPlugin, ResolvedConfig,
-} from '../types.js'
+import type { DevServer, EnvironmentBuildOutput, NastiPlugin, ResolvedConfig } from '../types.js'
 import type { NastiEnvironment } from '../core/environment.js'
 import { importStartCompiler, resolveProjectImport } from '../core/project-import.js'
 import { setupPluginApi } from '../core/plugin-api.js'
@@ -46,12 +44,19 @@ interface ServerFunction {
   isClientReferenced?: boolean
 }
 interface Compiler {
-  compile(input: { code: string; id: string; detectedKinds: Set<string> }): Promise<{ code: string; map?: unknown } | null>
+  compile(input: {
+    code: string
+    id: string
+    detectedKinds: Set<string>
+  }): Promise<{ code: string; map?: unknown } | null>
   ingestModule(input: { code: string; id: string }): unknown
 }
 interface CompilerHost {
   createStartCompiler(options: Record<string, unknown>): Compiler
-  mergeServerFnsById(current: Record<string, ServerFunction>, next: Record<string, ServerFunction>): void
+  mergeServerFnsById(
+    current: Record<string, ServerFunction>,
+    next: Record<string, ServerFunction>,
+  ): void
   compileRoute(options: Record<string, unknown>): { code: string } | null
   routeHmrPlugins(options: { targetFramework: 'react' | 'solid' }): unknown[] | undefined
   detectKindsInCode(code: string, env: 'client' | 'server'): Set<string>
@@ -122,17 +127,39 @@ export function tanstackStart(options: TanStackStartOptions = {}): NastiPlugin {
   }
   const changed = (file: string, event: 'add' | 'change' | 'unlink') => {
     const normalized = slash(file)
-    if (normalized.includes('/.nasti/') || normalized.includes('/node_modules/') ||
-        normalized.includes('/.git/') ||
-        normalized === slash(path.resolve(config.root, options.router?.generatedRouteTree ?? `${src}/routeTree.gen.ts`)) ||
-        normalized.startsWith(slash(path.resolve(config.root, config.build.outDir)) + '/')) return
-    const routes = slash(path.resolve(config.root, options.router?.routesDirectory ?? `${src}/routes`))
+    if (
+      normalized.includes('/.nasti/') ||
+      normalized.includes('/node_modules/') ||
+      normalized.includes('/.git/') ||
+      normalized ===
+        slash(
+          path.resolve(
+            config.root,
+            options.router?.generatedRouteTree ?? `${src}/routeTree.gen.ts`,
+          ),
+        ) ||
+      normalized.startsWith(slash(path.resolve(config.root, config.build.outDir)) + '/')
+    )
+      return
+    const routes = slash(
+      path.resolve(config.root, options.router?.routesDirectory ?? `${src}/routes`),
+    )
     const routeChanged = normalized.startsWith(routes + '/')
-    const envChanged = path.dirname(file) === config.root && /^\.env(?:\.|$)/.test(path.basename(file))
+    const envChanged =
+      path.dirname(file) === config.root && /^\.env(?:\.|$)/.test(path.basename(file))
     // New routes and env files are inputs even before they enter the module graph.
     // After a failed build, keep accepting changes so new/missing imports can recover.
-    if (dependencies && !buildFailed && !dependencies.has(normalized) && !routeChanged && !envChanged) return
-    debug?.(`invalidate ${path.relative(config.root, file)} (${routeChanged ? 'route' : envChanged ? 'env' : buildFailed ? 'recovery' : 'dependency'})`)
+    if (
+      dependencies &&
+      !buildFailed &&
+      !dependencies.has(normalized) &&
+      !routeChanged &&
+      !envChanged
+    )
+      return
+    debug?.(
+      `invalidate ${path.relative(config.root, file)} (${routeChanged ? 'route' : envChanged ? 'env' : buildFailed ? 'recovery' : 'dependency'})`,
+    )
     generation++
     // Server-only edits are picked up by the next SSR/RPC request. Loaded client
     // modules use core HMR; topology and environment changes still reload.
@@ -141,17 +168,21 @@ export function tanstackStart(options: TanStackStartOptions = {}): NastiPlugin {
       server?.ws.send({ type: 'full-reload' })
     } else if (server?.moduleGraph.getModuleByUrl('/.nasti/start/client.tsx')) {
       const client = server.environments.client as NastiEnvironment
-      const affectsClient = client.moduleGraph.getModulesByFile(file)?.size ||
+      const affectsClient =
+        client.moduleGraph.getModulesByFile(file)?.size ||
         client.pluginContainer?.getModulesByWatchFile(file).size
       if (!affectsClient) {
         // Refresh loader data after a server-only edit without remounting the
         // document. RPC requests and this rebuild share the same generation.
-        void Promise.resolve().then(currentBuild).then(() => {
-          server?.ws.send({ type: 'custom', event: 'nasti:start:server-update' })
-        }).catch((error: Error) => {
-          config.logger.error('[nasti:start] Server rebuild failed', { error })
-          server?.ws.send({ type: 'error', err: { message: error.message, stack: error.stack } })
-        })
+        void Promise.resolve()
+          .then(currentBuild)
+          .then(() => {
+            server?.ws.send({ type: 'custom', event: 'nasti:start:server-update' })
+          })
+          .catch((error: Error) => {
+            config.logger.error('[nasti:start] Server rebuild failed', { error })
+            server?.ws.send({ type: 'error', err: { message: error.message, stack: error.stack } })
+          })
       }
     }
   }
@@ -164,63 +195,78 @@ export function tanstackStart(options: TanStackStartOptions = {}): NastiPlugin {
     pendingGeneration = version
     // The compiler manifest belongs to one build. Serialize generations so a
     // save during a request cannot mix client/server manifests from two builds.
-    pending = builds.catch(() => {}).then(async () => {
-      if (closed) throw new Error('[nasti:start] Server is closed.')
-      const { buildResolvedConfig } = await import('../build/index.js')
-      const dir = path.join(config.root, '.nasti/start/dev', session, String(version))
-      const buildOptions = { ...config.build, outDir: path.join(dir, 'client'), minify: false }
-      const buildConfig: ResolvedConfig = {
-        ...config,
-        command: 'build',
-        build: buildOptions,
-        environments: {
-          client: { ...config.environments.client, build: buildOptions },
-          ssr: {
-            ...config.environments.ssr,
-            build: { ...config.environments.ssr.build, outDir: path.join(dir, 'server') },
+    pending = builds
+      .catch(() => {})
+      .then(async () => {
+        if (closed) throw new Error('[nasti:start] Server is closed.')
+        const { buildResolvedConfig } = await import('../build/index.js')
+        const dir = path.join(config.root, '.nasti/start/dev', session, String(version))
+        const buildOptions = { ...config.build, outDir: path.join(dir, 'client'), minify: false }
+        const buildConfig: ResolvedConfig = {
+          ...config,
+          command: 'build',
+          build: buildOptions,
+          environments: {
+            client: { ...config.environments.client, build: buildOptions },
+            ssr: {
+              ...config.environments.ssr,
+              build: { ...config.environments.ssr.build, outDir: path.join(dir, 'server') },
+            },
           },
-        },
-      }
-      try {
-        await setupPluginApi(buildConfig, buildConfig.plugins)
-        const result = await buildResolvedConfig(buildConfig, 'dev')
-        const entry = result.environmentResults?.ssr.entries?.server
-        if (!entry) throw new Error('[nasti:start] Missing server build entry.')
-        const mod = await import(pathToFileURL(path.join(dir, 'server', entry)).href)
-        if (typeof mod.default?.fetch !== 'function') {
-          throw new Error('[nasti:start] Server entry must export default { fetch(request) }.')
         }
-        const build: DevBuild = {
-          directory: dir,
-          handler: mod.default,
-          assets: new Map(result.output.map((output) => [config.base + output.fileName, output])),
-          requests: 0,
+        try {
+          await setupPluginApi(buildConfig, buildConfig.plugins)
+          const result = await buildResolvedConfig(buildConfig, 'dev')
+          const entry = result.environmentResults?.ssr.entries?.server
+          if (!entry) throw new Error('[nasti:start] Missing server build entry.')
+          const mod = await import(pathToFileURL(path.join(dir, 'server', entry)).href)
+          if (typeof mod.default?.fetch !== 'function') {
+            throw new Error('[nasti:start] Server entry must export default { fetch(request) }.')
+          }
+          const build: DevBuild = {
+            directory: dir,
+            handler: mod.default,
+            assets: new Map(result.output.map((output) => [config.base + output.fileName, output])),
+            requests: 0,
+          }
+          dependencies = new Set(
+            Object.values(result.environmentResults ?? {})
+              .flatMap((result) => result.watchFiles ?? [])
+              .filter((file) => path.isAbsolute(file))
+              .map((file) => slash(file)),
+          )
+          clientModules = new Set(
+            result.output
+              .flatMap((output) => output.moduleIds ?? [])
+              .filter((id) => path.isAbsolute(id.split('?')[0]))
+              .map((id) => {
+                const query = id.indexOf('?')
+                return query < 0 ? clientUrl(id) : clientUrl(id.slice(0, query)) + id.slice(query)
+              }),
+          )
+          server?.watcher.add(
+            [...dependencies].filter(
+              (file) => !file.includes('/.nasti/') && !file.includes('/node_modules/'),
+            ),
+          )
+          buildFailed = false
+          generations.set(version, build)
+          pruneGenerations()
+          return build
+        } catch (error) {
+          buildFailed = true
+          fs.rmSync(dir, { recursive: true, force: true })
+          throw error
         }
-        dependencies = new Set(Object.values(result.environmentResults ?? {})
-          .flatMap((result) => result.watchFiles ?? [])
-          .filter((file) => path.isAbsolute(file))
-          .map((file) => slash(file)))
-        clientModules = new Set(result.output.flatMap((output) => output.moduleIds ?? [])
-          .filter((id) => path.isAbsolute(id.split('?')[0]))
-          .map((id) => {
-            const query = id.indexOf('?')
-            return query < 0 ? clientUrl(id) : clientUrl(id.slice(0, query)) + id.slice(query)
-          }))
-        server?.watcher.add([...dependencies].filter((file) =>
-          !file.includes('/.nasti/') && !file.includes('/node_modules/')))
-        buildFailed = false
-        generations.set(version, build)
-        pruneGenerations()
-        return build
-      } catch (error) {
-        buildFailed = true
-        fs.rmSync(dir, { recursive: true, force: true })
-        throw error
-      }
-    })
-    builds = pending.then(() => {}, () => {})
+      })
+    builds = pending.then(
+      () => {},
+      () => {},
+    )
     const current = pending
-    pending.catch(() => { if (pending === current) pending = undefined })
+    pending.catch(() => {
+      if (pending === current) pending = undefined
+    })
     return pending
   }
   return {
@@ -231,19 +277,31 @@ export function tanstackStart(options: TanStackStartOptions = {}): NastiPlugin {
       // Start owns an ordinary client/SSR pair, never an RSC graph. Only these
       // upstream "use client" annotations are redundant; keep all other warnings.
       const id = slash(log.id ?? log.loc?.file ?? '')
-      if (level === 'warn' && log.code === 'MODULE_LEVEL_DIRECTIVE' &&
-          log.message.includes('directive "use client"') &&
-          /\/node_modules\/@tanstack\/(?:react|solid)-(?:router|start-client)\//.test(id)) return false
+      if (
+        level === 'warn' &&
+        log.code === 'MODULE_LEVEL_DIRECTIVE' &&
+        log.message.includes('directive "use client"') &&
+        /\/node_modules\/@tanstack\/(?:react|solid)-(?:router|start-client)\//.test(id)
+      )
+        return false
     },
     config(input, env) {
       const out = input.build?.outDir ?? 'dist'
-      const target = options.framework ?? (input.framework && input.framework !== 'auto'
-        ? input.framework : detectFramework(path.resolve(input.root ?? '.')))
+      const target =
+        options.framework ??
+        (input.framework && input.framework !== 'auto'
+          ? input.framework
+          : detectFramework(path.resolve(input.root ?? '.')))
       if (!['react', 'solid'].includes(target)) {
         throw new Error('[nasti:start] Start requires framework: "react" or "solid".')
       }
       const base = input.base ?? '/'
-      if (!base.startsWith('/') || base.startsWith('//') || !base.endsWith('/') || /[?#]/.test(base)) {
+      if (
+        !base.startsWith('/') ||
+        base.startsWith('//') ||
+        !base.endsWith('/') ||
+        /[?#]/.test(base)
+      ) {
         throw new Error('[nasti:start] base must be an absolute URL pathname ending in "/".')
       }
       const fnBase = options.serverFns?.base ?? '_serverFn'
@@ -311,15 +369,28 @@ export function tanstackStart(options: TanStackStartOptions = {}): NastiPlugin {
       if (major < 22 || (major === 22 && minor < 12)) {
         throw new Error('[nasti:start] The pinned upstream Start compiler requires Node >=22.12.')
       }
-      if (config.target !== 'web' || config.experimental.bundledDev ||
-          config.environments.client.driver || config.environments.ssr.driver) {
-        throw new Error('[nasti:start] Use native web environments without --bundle or external drivers.')
+      if (
+        config.target !== 'web' ||
+        config.experimental.bundledDev ||
+        config.environments.client.driver ||
+        config.environments.ssr.driver
+      ) {
+        throw new Error(
+          '[nasti:start] Use native web environments without --bundle or external drivers.',
+        )
       }
-      if (config.plugins.filter((p) => p.name === 'nasti:tanstack-start').length !== 1 ||
-          config.plugins.some((p) => p.name === 'nasti:tanstack-router' || p.name.startsWith('nasti:rsc')) ||
-          Object.keys(config.environments).some((name) => !['client', 'ssr'].includes(name)) ||
-          !config.environments.client.buildEnabled || !config.environments.ssr.buildEnabled) {
-        throw new Error('[nasti:start] Start owns the client/ssr pair and its Router plugin; do not combine with RSC, extra environments or another Router/Start plugin.')
+      if (
+        config.plugins.filter((p) => p.name === 'nasti:tanstack-start').length !== 1 ||
+        config.plugins.some(
+          (p) => p.name === 'nasti:tanstack-router' || p.name.startsWith('nasti:rsc'),
+        ) ||
+        Object.keys(config.environments).some((name) => !['client', 'ssr'].includes(name)) ||
+        !config.environments.client.buildEnabled ||
+        !config.environments.ssr.buildEnabled
+      ) {
+        throw new Error(
+          '[nasti:start] Start owns the client/ssr pair and its Router plugin; do not combine with RSC, extra environments or another Router/Start plugin.',
+        )
       }
       framework = config.framework as 'react' | 'solid'
       host = await importStartCompiler(config.root)
@@ -340,30 +411,49 @@ export function tanstackStart(options: TanStackStartOptions = {}): NastiPlugin {
         return undefined
       }
       entries = {
-        '#tanstack-router-entry': path.resolve(config.root, options.entries?.router ?? findEntry('router') ?? `${src}/router.tsx`),
-        '#tanstack-start-entry': path.resolve(config.root, options.entries?.start ?? findEntry('start') ?? '.nasti/start/default-start.ts'),
+        '#tanstack-router-entry': path.resolve(
+          config.root,
+          options.entries?.router ?? findEntry('router') ?? `${src}/router.tsx`,
+        ),
+        '#tanstack-start-entry': path.resolve(
+          config.root,
+          options.entries?.start ?? findEntry('start') ?? '.nasti/start/default-start.ts',
+        ),
       }
-      fs.writeFileSync(path.join(directory, 'default-start.ts'), 'export const startInstance = undefined\n')
+      fs.writeFileSync(
+        path.join(directory, 'default-start.ts'),
+        'export const startInstance = undefined\n',
+      )
       const runtime = `@tanstack/${framework}-start`
       const clientEntry = options.entries?.client ?? findEntry('client')
-      const defaultClient = framework === 'react'
-        ? `import { createElement } from 'react'; import { hydrateRoot } from 'react-dom/client';
+      const defaultClient =
+        framework === 'react'
+          ? `import { createElement } from 'react'; import { hydrateRoot } from 'react-dom/client';
 import { StartClient } from '${runtime}/client'; hydrateRoot(document, createElement(StartClient));`
-        : `import { hydrate } from 'solid-js/web'; import { StartClient, hydrateStart } from '${runtime}/client';
+          : `import { hydrate } from 'solid-js/web'; import { StartClient, hydrateStart } from '${runtime}/client';
 hydrateStart().then(router => hydrate(() => <StartClient router={router} />, document));`
-      fs.writeFileSync(path.join(directory, 'client.tsx'),
+      fs.writeFileSync(
+        path.join(directory, 'client.tsx'),
         (config.command === 'serve' && config.server.hmr !== false
           ? (framework === 'react' ? 'import "/.nasti/start/refresh.ts";\n' : '') +
             `import { createHotContext } from "/@nasti/client";
 createHotContext("/.nasti/start/client.tsx").on("nasti:start:server-update",
-  () => window.__TSR_ROUTER__?.invalidate());\n` : '') +
-        (clientEntry ? `import ${quote(slash(path.resolve(config.root, clientEntry)))};\n` : defaultClient))
+  () => window.__TSR_ROUTER__?.invalidate());\n`
+          : '') +
+          (clientEntry
+            ? `import ${quote(slash(path.resolve(config.root, clientEntry)))};\n`
+            : defaultClient),
+      )
       fs.writeFileSync(path.join(directory, 'refresh.ts'), REACT_REFRESH_GLOBAL_PREAMBLE)
       const serverEntry = options.entries?.server ?? findEntry('server')
-      fs.writeFileSync(path.join(directory, 'server.ts'),
-        `export { default } from ${quote(serverEntry
-          ? slash(path.resolve(config.root, serverEntry))
-          : fileURLToPath(resolveProjectImport(config.root, runtime + '/server-entry')))};\n`)
+      fs.writeFileSync(
+        path.join(directory, 'server.ts'),
+        `export { default } from ${quote(
+          serverEntry
+            ? slash(path.resolve(config.root, serverEntry))
+            : fileURLToPath(resolveProjectImport(config.root, runtime + '/server-entry')),
+        )};\n`,
+      )
     },
     async buildStart() {
       if (this.environment?.name === 'client') {
@@ -373,8 +463,11 @@ createHotContext("/.nasti/start/client.tsx").on("nasti:start:server-update",
       }
     },
     async handleHotUpdate(ctx) {
-      if (path.resolve(ctx.file) === path.resolve(config.root,
-        options.router?.generatedRouteTree ?? `${src}/routeTree.gen.ts`)) return []
+      if (
+        path.resolve(ctx.file) ===
+        path.resolve(config.root, options.router?.generatedRouteTree ?? `${src}/routeTree.gen.ts`)
+      )
+        return []
       // The root watcher invalidates the generation in the same synchronous emit.
       // Refresh RPC IDs/SSR first, then let the client graph apply its hot update.
       await Promise.resolve()
@@ -382,26 +475,36 @@ createHotContext("/.nasti/start/client.tsx").on("nasti:start:server-update",
       return ctx.modules
     },
     async resolveId(source, importer) {
-      if (source === '/@nasti/client' || source === '/@react-refresh') return { id: source, external: true }
+      if (source === '/@nasti/client' || source === '/@react-refresh')
+        return { id: source, external: true }
       if (source === 'nasti:start-refresh') return virtual(source)
       if (entries[source]) return entries[source]
       if ([MANIFEST, RESOLVER, ADAPTERS].includes(source)) return virtual(source)
-      if (this.environment?.consumer === 'client' &&
-          (isBuiltin(source) || /\.server\.[cm]?[jt]sx?(?:\?|$)/.test(source) ||
-            source.endsWith('/server-only') ||
-            /^@tanstack\/(?:start-server-core(?:\/|$)|(?:react|solid)-start\/(?:server|server-rpc|ssr-rpc)(?:\/|$))/.test(source))) {
-        throw new Error(`[nasti:start] Server-only import "${source}" in client module "${importer}".`)
+      if (
+        this.environment?.consumer === 'client' &&
+        (isBuiltin(source) ||
+          /\.server\.[cm]?[jt]sx?(?:\?|$)/.test(source) ||
+          source.endsWith('/server-only') ||
+          /^@tanstack\/(?:start-server-core(?:\/|$)|(?:react|solid)-start\/(?:server|server-rpc|ssr-rpc)(?:\/|$))/.test(
+            source,
+          ))
+      ) {
+        throw new Error(
+          `[nasti:start] Server-only import "${source}" in client module "${importer}".`,
+        )
       }
       if (source.endsWith(SPLIT)) {
         const filename = source.slice(0, -SPLIT.length)
-        return path.isAbsolute(filename) ? source
+        return path.isAbsolute(filename)
+          ? source
           : path.resolve(importer ? path.dirname(importer) : config.root, filename) + SPLIT
       }
       return null
     },
     load(id) {
       if (id === virtual('nasti:start-refresh')) return START_REFRESH_RUNTIME
-      if (id === virtual(ADAPTERS)) return 'export const pluginSerializationAdapters = []; export const hasPluginAdapters = false'
+      if (id === virtual(ADAPTERS))
+        return 'export const pluginSerializationAdapters = []; export const hasPluginAdapters = false'
       if (id === virtual(MANIFEST)) {
         if (!manifest) throw new Error('[nasti:start] Client must be built before SSR.')
         return `export const tsrStartManifest = () => (${quote(manifest)})`
@@ -411,8 +514,12 @@ createHotContext("/.nasti/start/client.tsx").on("nasti:start:server-update",
           throw new Error('[nasti:start] Server function resolver is server-only.')
         }
         // Only statically discovered, client-reachable functions are callable.
-        const imports = Object.entries(functions).filter(([, fn]) => fn.isClientReferenced)
-          .map(([id, fn]) => `${quote(id)}: () => import(${quote(fn.extractedFilename)}).then(m => m[${quote(fn.functionName)}])`)
+        const imports = Object.entries(functions)
+          .filter(([, fn]) => fn.isClientReferenced)
+          .map(
+            ([id, fn]) =>
+              `${quote(id)}: () => import(${quote(fn.extractedFilename)}).then(m => m[${quote(fn.functionName)}])`,
+          )
         return `const functions = {${imports.join(',')}};
 export async function getServerFnById(id) {
   if (!Object.hasOwn(functions, id)) throw new Error('Unknown server function');
@@ -433,34 +540,48 @@ export async function getServerFnById(id) {
         if (environment.consumer === 'client' && id.includes('tss-serverfn-split')) {
           throw new Error('[nasti:start] Server function provider modules are server-only.')
         }
-        const hot = environment.mode === 'dev' && environment.consumer === 'client' &&
+        const hot =
+          environment.mode === 'dev' &&
+          environment.consumer === 'client' &&
           config.server.hmr !== false
         let routeResult: { code: string } | null = null
         // Use the upstream AST compiler/DCE for route-only server properties;
         // regex deletion could leave secrets or accidentally remove UI code.
         if (environment.consumer === 'client' && /\bcreate(?:LazyFile|File|Root)Route/.test(code)) {
           const route = host.compileRoute({
-            code, filename: id.split('?')[0], id: hot ? clientUrl(id.split('?')[0]) : id,
+            code,
+            filename: id.split('?')[0],
+            id: hot ? clientUrl(id.split('?')[0]) : id,
             targetFramework: framework,
             codeSplitGroupings: [],
             deleteNodes: new Set(['server', 'headers', 'ssr']),
             addHmr: hot,
-            compilerPlugins: hot ? host.routeHmrPlugins({ targetFramework: framework }) ?? [{
-              name: 'nasti:solid-route-refresh',
-              // Solid Refresh updates the existing proxies. Replacing them in
-              // the route options would remount before Refresh can patch them.
-              getStableRouteOptionKeys: () => [
-                'component', 'shellComponent', 'pendingComponent', 'errorComponent', 'notFoundComponent',
-              ],
-            }] : undefined,
+            compilerPlugins: hot
+              ? (host.routeHmrPlugins({ targetFramework: framework }) ?? [
+                  {
+                    name: 'nasti:solid-route-refresh',
+                    // Solid Refresh updates the existing proxies. Replacing them in
+                    // the route options would remount before Refresh can patch them.
+                    getStableRouteOptionKeys: () => [
+                      'component',
+                      'shellComponent',
+                      'pendingComponent',
+                      'errorComponent',
+                      'notFoundComponent',
+                    ],
+                  },
+                ])
+              : undefined,
           })
           if (route) {
             routeResult = route
             code = route.code
           }
         }
-        const detectedKinds = host.detectKindsInCode(code,
-          environment.consumer === 'client' ? 'client' : 'server')
+        const detectedKinds = host.detectKindsInCode(
+          code,
+          environment.consumer === 'client' ? 'client' : 'server',
+        )
         if (detectedKinds.size === 0) return routeResult
         // Native source transforms and multiple independent Rolldown bundles
         // share the same dev environment. The compiler's resolve/load closures
@@ -475,11 +596,16 @@ export async function getServerFnById(id) {
           // Use the same stable RPC IDs in client modules and the SSR resolver.
           mode: 'build',
           getKnownServerFns: () => functions,
-          onServerFnsById: (next: Record<string, ServerFunction>) => host.mergeServerFnsById(functions, next),
+          onServerFnsById: (next: Record<string, ServerFunction>) =>
+            host.mergeServerFnsById(functions, next),
           warn: (message: string) => config.logger.warn(message),
           resolveId: async (source: string, importer?: string) => {
             const result = await this.resolve(source, importer)
-            return typeof result === 'string' ? result : result?.external ? null : result?.id ?? null
+            return typeof result === 'string'
+              ? result
+              : result?.external
+                ? null
+                : (result?.id ?? null)
           },
           loadModule: async (moduleId: string) => {
             const context = this as unknown as {
@@ -491,13 +617,14 @@ export async function getServerFnById(id) {
               return
             }
             const filename = moduleId.split('?')[0]
-            if (!fs.existsSync(filename)) throw new Error(`[nasti:start] Cannot inspect compiler input ${moduleId}`)
+            if (!fs.existsSync(filename))
+              throw new Error(`[nasti:start] Cannot inspect compiler input ${moduleId}`)
             compiler.ingestModule({ id: moduleId, code: fs.readFileSync(filename, 'utf8') })
           },
         })
         // A route with no Start macros can make the second compiler return null;
         // do not lose its server-property isolation or Router HMR transform.
-        return await compiler.compile({ code, id, detectedKinds }) ?? routeResult
+        return (await compiler.compile({ code, id, detectedKinds })) ?? routeResult
       },
     },
     generateBundle(_output, bundle) {
@@ -512,13 +639,15 @@ export async function getServerFnById(id) {
           __root__: {
             preloads: [hydrationEntry],
             scripts: [{ attrs: { type: 'module', src: hydrationEntry } }],
-            css: artifacts.filter((item) => !hot && item.fileName.endsWith('.css'))
+            css: artifacts
+              .filter((item) => !hot && item.fileName.endsWith('.css'))
               .map((item) => ({ href: config.base + item.fileName })),
           },
         },
       }
       this.emitFile({
-        type: 'asset', fileName: 'nasti-start.json',
+        type: 'asset',
+        fileName: 'nasti-start.json',
         source: quote({ version: 1, base: config.base }),
       })
     },
@@ -556,22 +685,41 @@ export async function getServerFnById(id) {
               const url = removeTimestampQuery(req.url ?? '/')
               // Expose compiled, client-reachable modules only; generated server
               // entries and arbitrary project files must remain private.
-              if (clientModules.has(url) ||
-                  server!.moduleGraph.getModuleByUrl(url)) return next()
+              if (clientModules.has(url) || server!.moduleGraph.getModuleByUrl(url)) return next()
             }
-            const asset = build.assets.get(pathname) ?? [...generations.values()].reverse()
-              .map((cached) => cached.assets.get(pathname)).find(Boolean)
+            const asset =
+              build.assets.get(pathname) ??
+              [...generations.values()]
+                .reverse()
+                .map((cached) => cached.assets.get(pathname))
+                .find(Boolean)
             if (asset) {
               const types: Record<string, string> = {
-                '.js': 'application/javascript', '.mjs': 'application/javascript',
-                '.css': 'text/css', '.json': 'application/json', '.map': 'application/json',
-                '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg',
-                '.webp': 'image/webp', '.woff': 'font/woff', '.woff2': 'font/woff2',
+                '.js': 'application/javascript',
+                '.mjs': 'application/javascript',
+                '.css': 'text/css',
+                '.json': 'application/json',
+                '.map': 'application/json',
+                '.svg': 'image/svg+xml',
+                '.png': 'image/png',
+                '.jpg': 'image/jpeg',
+                '.webp': 'image/webp',
+                '.woff': 'font/woff',
+                '.woff2': 'font/woff2',
                 '.wasm': 'application/wasm',
               }
-              res.setHeader('Content-Type', types[path.extname(pathname)] ?? 'application/octet-stream')
+              res.setHeader(
+                'Content-Type',
+                types[path.extname(pathname)] ?? 'application/octet-stream',
+              )
               res.setHeader('Cache-Control', 'no-cache')
-              res.end(req.method === 'HEAD' ? undefined : asset.type === 'chunk' ? asset.code : asset.source)
+              res.end(
+                req.method === 'HEAD'
+                  ? undefined
+                  : asset.type === 'chunk'
+                    ? asset.code
+                    : asset.source,
+              )
               return
             }
             await dispatchFetch(build.handler.fetch, req, res)
@@ -593,7 +741,10 @@ export async function getServerFnById(id) {
       await builds
       await router.closeServer!()
       generations.clear()
-      fs.rmSync(path.join(config.root, '.nasti/start/dev', session), { recursive: true, force: true })
+      fs.rmSync(path.join(config.root, '.nasti/start/dev', session), {
+        recursive: true,
+        force: true,
+      })
     },
   }
 }

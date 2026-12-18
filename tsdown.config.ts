@@ -23,6 +23,7 @@ export default defineConfig({
     // import-meta-resolve 必须内联：Nasti 用它做 ESM 条件解析，
     // 不能要求下游项目自行安装。
     alwaysBundle: ['import-meta-resolve'],
+    onlyBundle: ['import-meta-resolve'],
     // 可选依赖 / 可选 peer —— 运行时按需 dynamic import，绝不打进产物。
     neverBundle: ['@vue/compiler-sfc', 'oxc-transform-react'],
   },

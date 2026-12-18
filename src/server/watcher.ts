@@ -6,9 +6,7 @@ import { getEnvironmentData, setEnvironmentData } from 'node:worker_threads'
 import { FSWatcher, type ChokidarOptions, type FSWatcherEventMap } from 'chokidar'
 
 function sameFile(left: Stats, right: Stats): boolean {
-  return left.ino === right.ino &&
-    left.size === right.size &&
-    left.mtimeMs === right.mtimeMs
+  return left.ino === right.ino && left.size === right.size && left.mtimeMs === right.mtimeMs
 }
 
 type FileSnapshot = { file: string; stats: Stats }
@@ -22,16 +20,22 @@ function readFileLimit(): number {
   // A test runner may load Nasti only in isolated workers. On Darwin getconf
   // reads the inherited soft limit without generating a full Node report.
   try {
-    const limit = Number(execFileSync('/usr/bin/getconf', ['OPEN_MAX'], {
-      encoding: 'utf8', env: {}, stdio: ['ignore', 'pipe', 'ignore'],
-    }))
+    const limit = Number(
+      execFileSync('/usr/bin/getconf', ['OPEN_MAX'], {
+        encoding: 'utf8',
+        env: {},
+        stdio: ['ignore', 'pipe', 'ignore'],
+      }),
+    )
     if (Number.isSafeInteger(limit) && limit > 0) return limit
   } catch {
     // Sandboxes and Node's permission model can disallow child processes.
   }
-  const report = process.report?.getReport() as {
-    userLimits?: { open_files?: { soft?: number | string } }
-  } | undefined
+  const report = process.report?.getReport() as
+    | {
+        userLimits?: { open_files?: { soft?: number | string } }
+      }
+    | undefined
   return Number(report?.userLimits?.open_files?.soft)
 }
 
@@ -96,7 +100,9 @@ class DevWatcher extends FSWatcher {
     })
     this.files = files
     this.unwatched = unwatched
-    this.on('unlink', (file) => { this.files.delete(path.resolve(file)) })
+    this.on('unlink', (file) => {
+      this.files.delete(path.resolve(file))
+    })
     this.on('raw', (_event, name, details) => {
       if (this.closed) return
       // Polling reports the full path and { curr, prev }. Chokidar can skip
@@ -177,10 +183,13 @@ class DevWatcher extends FSWatcher {
   private schedule(file: string): void {
     if (!this.files.has(file)) return
     clearTimeout(this.pending.get(file))
-    this.pending.set(file, setTimeout(() => {
-      this.pending.delete(file)
-      void this.recheck(file)
-    }, 50))
+    this.pending.set(
+      file,
+      setTimeout(() => {
+        this.pending.delete(file)
+        void this.recheck(file)
+      }, 50),
+    )
   }
 
   private async recheck(file: string): Promise<void> {

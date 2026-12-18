@@ -118,19 +118,13 @@ test('non-default client environments expose independent Vue/CSS dev pipelines a
     update = await Promise.race([
       appUpdate,
       new Promise((_, reject) => {
-        updateTimeout = setTimeout(
-          () => reject(new Error('app-level HMR did not run')),
-          2000,
-        )
+        updateTimeout = setTimeout(() => reject(new Error('app-level HMR did not run')), 2000)
       }),
     ])
   } finally {
     clearTimeout(updateTimeout)
   }
-  assert.deepEqual(
-    Object.keys(update.environments).sort(),
-    [BACKGROUND, MAIN_THREAD].sort(),
-  )
+  assert.deepEqual(Object.keys(update.environments).sort(), [BACKGROUND, MAIN_THREAD].sort())
   for (const environmentName of [BACKGROUND, MAIN_THREAD]) {
     const environmentUpdate = update.environments[environmentName]
     assert.equal(environmentUpdate.environment.name, environmentName)
@@ -177,10 +171,7 @@ test('build finalization exposes target-lowered chunks, assets, CSS ownership an
       assert.equal(entryChunk.assets.length, 1)
       assert.ok(context.getArtifact(MAIN_THREAD, entryChunk.assets[0]))
       assert.ok(context.getSourceMap(MAIN_THREAD, entryFile))
-      assert.equal(
-        context.resolvePublicPath(MAIN_THREAD, entryFile),
-        `/runtime/${entryFile}`,
-      )
+      assert.equal(context.resolvePublicPath(MAIN_THREAD, entryFile), `/runtime/${entryFile}`)
 
       const css = context.getCss(MAIN_THREAD)
       assert.equal(Object.keys(css.modules).length, 1)
@@ -234,13 +225,11 @@ test('build finalization exposes target-lowered chunks, assets, CSS ownership an
   assert.ok(entry)
   assert.doesNotMatch(entry.code, /\?\.|\?\?/)
   assert.equal(
-    result.environmentResults[MAIN_THREAD].output.some(
-      (artifact) => artifact.fileName.endsWith('.css'),
+    result.environmentResults[MAIN_THREAD].output.some((artifact) =>
+      artifact.fileName.endsWith('.css'),
     ),
     false,
   )
   assert.equal(result.appOutput.length, 1)
-  assert.ok(
-    fs.existsSync(path.join(root, 'dist/native/entry.manifest.json')),
-  )
+  assert.ok(fs.existsSync(path.join(root, 'dist/native/entry.manifest.json')))
 })

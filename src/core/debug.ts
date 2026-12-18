@@ -29,10 +29,7 @@ export function createDebugger(
   if (!enabled) return undefined
 
   if (options.onlyWhenFocused) {
-    const focus =
-      typeof options.onlyWhenFocused === 'string'
-        ? options.onlyWhenFocused
-        : namespace
+    const focus = typeof options.onlyWhenFocused === 'string' ? options.onlyWhenFocused : namespace
     if (!patterns.includes(focus)) return undefined
   }
 
@@ -54,8 +51,6 @@ export function createDebugger(
       })
       .join(' ')
     if (filter && !msg.includes(filter)) return
-    console.debug(
-      `${pc.magenta(namespace)} ${msg} ${pc.dim(`+${Math.round(elapsed)}ms`)}`,
-    )
+    console.debug(`${pc.magenta(namespace)} ${msg} ${pc.dim(`+${Math.round(elapsed)}ms`)}`)
   }
 }

@@ -80,8 +80,7 @@ export function reportBuildOutput(
       gzip = gzipSync(typeof content === 'string' ? Buffer.from(content) : content).byteLength
     }
     const ext = path.extname(file.fileName)
-    const group: Entry['group'] =
-      file.type === 'chunk' ? 'js' : ext === '.css' ? 'css' : 'assets'
+    const group: Entry['group'] = file.type === 'chunk' ? 'js' : ext === '.css' ? 'css' : 'assets'
     entries.push({ name: file.fileName, size, gzip, group })
   }
 
@@ -111,9 +110,7 @@ export function warnLargeChunks(
 ): void {
   if (config.build.minify === false) return
   const limit = config.build.chunkSizeWarningLimit
-  const large = output.filter(
-    (f) => f.type === 'chunk' && byteLength(f.code) / 1000 > limit,
-  )
+  const large = output.filter((f) => f.type === 'chunk' && byteLength(f.code) / 1000 > limit)
   if (large.length === 0) return
   logger.warn(
     pc.yellow(

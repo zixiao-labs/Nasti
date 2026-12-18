@@ -1,5 +1,25 @@
 # Changelog
 
+## 3.3.0
+
+- Upgrade to Rolldown `1.5.1`. Use its `rolldown/utils` parser and transformer
+  (Oxc `0.163.0`) instead of installing separate native bindings. TypeScript
+  config syntax errors now fail before evaluation.
+- Let Rolldown load JSON directly in builds and bundled dev. Unbundled dev and
+  the SSR module runner still receive JavaScript modules for JSON imports.
+- Migrate experimental `--bundle` to pull-based lazy compilation. The default
+  runtime reloads on changes, connects to the actual listening port and gets
+  fresh output even when no browser was connected during an edit. Proxies must
+  forward `GET /__rolldown_hmr_patch.js` and `POST /__rolldown_hmr_have`
+  instead of the old `/@vite/lazy` and `/@nasti/lazy` endpoints.
+- Export `InlineChunksOptions` and expose Rolldown import phases to plugin
+  hooks. Use `output.codeSplitting.inlineChunks` instead of
+  `experimentalInlineCommonChunks`. Drop `sequential` from hook metadata and
+  prefer `onLog` for diagnostics; existing `onwarn` callbacks still work.
+- Support the optional `oxc-transform-react` compiler on `0.162.x` and `0.163.x`
+  in addition to `0.152.x`–`0.158.x`. Update `ws`, tsdown and workspace tooling.
+  The supported Node.js versions are unchanged.
+
 ## 3.2.3
 
 - Reduce macOS dev server startup time in worker-based tools. New worker

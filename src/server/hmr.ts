@@ -114,11 +114,14 @@ export async function handleFileChange(
           acceptedPath: acceptedVia.url,
           timestamp,
         }
-        if (!updates.some((existing) =>
-          existing.type === update.type &&
-          existing.path === update.path &&
-          existing.acceptedPath === update.acceptedPath
-        )) {
+        if (
+          !updates.some(
+            (existing) =>
+              existing.type === update.type &&
+              existing.path === update.path &&
+              existing.acceptedPath === update.acceptedPath,
+          )
+        ) {
           updates.push(update)
         }
       }
@@ -141,9 +144,7 @@ export async function handleFileChange(
     environment.hot.send({ type: 'full-reload', path: relativePath })
   } else if (updates.length > 0) {
     logger.info(
-      updates
-        .map((u) => pc.green(`${logPrefix}hmr update `) + pc.dim(u.path))
-        .join('\n'),
+      updates.map((u) => pc.green(`${logPrefix}hmr update `) + pc.dim(u.path)).join('\n'),
       { timestamp: true },
     )
     environment.hot.send({ type: 'update', updates })

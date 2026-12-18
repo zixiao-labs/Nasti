@@ -183,7 +183,9 @@ export function inferEnvironmentEntries(
   output: EnvironmentBuildOutput[],
 ): Record<string, string> | undefined {
   const entries: Record<string, string> = {}
-  for (const artifact of output as Array<EnvironmentBuildOutput & { isEntry?: boolean; name?: string }>) {
+  for (const artifact of output as Array<
+    EnvironmentBuildOutput & { isEntry?: boolean; name?: string }
+  >) {
     if (artifact.type !== 'chunk' || !artifact.isEntry || !artifact.name) continue
     entries[artifact.name] = normalizeEnvironmentFileName(artifact.fileName)
   }

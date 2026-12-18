@@ -23,23 +23,24 @@ import { resolveConfig } from '../config/index.js'
 import { resolveMinifyOption } from '../core/minify.js'
 import { resolvePluginList } from '../plugins/builtins.js'
 import { NastiEnvironment } from '../core/environment.js'
-import {
-  createCssEngine,
-  getCssMetadata,
-  type CssEngine,
-} from '../core/css-engine.js'
+import { createCssEngine, getCssMetadata, type CssEngine } from '../core/css-engine.js'
 import { htmlPlugin, readHtmlFile, processHtml } from '../plugins/html.js'
 import { reactPlugin } from '../plugins/react.js'
 import { transformCode, shouldTransform } from '../core/transformer.js'
 import { loadEnv, buildEnvDefine, ssrDefineOverrides } from '../core/env.js'
 import { getPluginHook, type RolldownHookName } from '../core/plugin-hooks.js'
-import { tryNativeReporterPlugin, reportBuildOutput, warnLargeChunks, displaySize } from './reporter.js'
+import {
+  tryNativeReporterPlugin,
+  reportBuildOutput,
+  warnLargeChunks,
+  displaySize,
+} from './reporter.js'
 import { createDebugger } from '../core/debug.js'
 import { tracePluginHook } from '../core/devtools.js'
 import { getPluginApi, orderPlugins } from '../core/plugin-api.js'
 import { createSsrExternal } from '../core/ssr-external.js'
 import { getSsrConditions } from '../core/ssr-resolve.js'
-import { rolldownLogger } from '../core/rolldown-logger.js'
+import { withRolldownLogger } from '../core/rolldown-logger.js'
 import {
   createBuildAppContext,
   inferEnvironmentEntries,
@@ -95,21 +96,21 @@ export function getRolldownOptions(
   } = envOptions.build.rolldownOptions
 
   // Vue（esm-bundler 构建）的编译期常量：最低优先级，允许用户覆盖
-  const vueDefine: Record<string, string> = config.framework === 'vue'
-    ? {
-        __VUE_OPTIONS_API__: 'true',
-        __VUE_PROD_DEVTOOLS__: 'false',
-        __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: 'false',
-      }
-    : {}
+  const vueDefine: Record<string, string> =
+    config.framework === 'vue'
+      ? {
+          __VUE_OPTIONS_API__: 'true',
+          __VUE_PROD_DEVTOOLS__: 'false',
+          __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: 'false',
+        }
+      : {}
   // per-env define 钩子：import.meta.env.SSR 由 consumer 派生
   const env = loadEnv(config.mode, config.root, config.envPrefix)
   const envDefine = buildEnvDefine(env, config.mode, ssrDefineOverrides(environment.consumer))
-  const mergedDefine = { ...vueDefine, ...(userTransform?.define ?? {}), ...envDefine }
+  const mergedDefine = { ...vueDefine, ...userTransform?.define, ...envDefine }
 
   const inputOptions: InputOptions = {
-    ...restInputOptions,
-    ...rolldownLogger(config, restInputOptions),
+    ...withRolldownLogger(config, restInputOptions),
     input: entryPoints,
     transform: {
       ...userTransform,
@@ -120,7 +121,7 @@ export function getRolldownOptions(
     // client/server consumer 都必须使用当前环境的 conditions/mainFields；Lynx
     // BG/MT 通常同为 client consumer，但仍可能声明不同的运行时条件。
     resolve: {
-      ...(userResolve ?? {}),
+      ...userResolve,
       // Environment API 是条件解析的唯一高层入口，优先于继承来的底层选项。
       conditionNames: isServer
         ? getSsrConditions(envOptions.resolve.conditions)
@@ -196,16 +197,25 @@ export function toRolldownPlugins(
           },
         })
       }
-      if (environment.devToolsObserver?.active && (name === 'resolveId' || name === 'load' || name === 'transform')) {
+      if (
+        environment.devToolsObserver?.active &&
+        (name === 'resolveId' || name === 'load' || name === 'transform')
+      ) {
         return tracePluginHook(
-          environment.devToolsObserver, environment.name, plugin.name, name,
+          environment.devToolsObserver,
+          environment.name,
+          plugin.name,
+          name,
           name === 'transform' ? args[1] : args[0],
           () => hook.handler.apply(context, args),
         )
       }
       return hook.handler.apply(context, args)
     }
-    return hook.objectHook ? { ...hook.objectHook, handler } : handler
+    if (!hook.objectHook) return handler
+    // Rolldown hooks are always sequential; only forward active hook metadata.
+    const { sequential: _sequential, ...metadata } = hook.objectHook
+    return { ...metadata, handler }
   }
 
   return orderPlugins(plugins).map((plugin) => ({
@@ -325,9 +335,7 @@ function inferOutputMetadata(
         css: [...(cssChunks[fileName]?.cssFileNames ?? [])],
         assets: [
           ...new Set(
-            moduleIds
-              .map((id) => assetModules[id])
-              .filter((asset): asset is string => !!asset),
+            moduleIds.map((id) => assetModules[id]).filter((asset): asset is string => !!asset),
           ),
         ],
       }
@@ -342,10 +350,7 @@ function inferOutputMetadata(
   return { chunks, assets, sourceMaps }
 }
 
-function prepareBuildOutputDirectories(
-  config: ResolvedConfig,
-  buildableNames: string[],
-): void {
+function prepareBuildOutputDirectories(config: ResolvedConfig, buildableNames: string[]): void {
   const directories = new Set<string>()
   const protectedPaths = new Set<string>()
   const clientIsBuilt = buildableNames.includes('client')
@@ -373,12 +378,14 @@ function prepareBuildOutputDirectories(
   // 父目录清理一次即可覆盖其子环境目录，防止后构建环境删除前一环境产物。
   const roots = [...directories]
     // 显式 emptyOutDir:false 的环境目录及其内容必须避开祖先目录清理。
-    .filter((directory) =>
-      ![...protectedPaths].some((protectedPath) => containsPath(directory, protectedPath)),
+    .filter(
+      (directory) =>
+        ![...protectedPaths].some((protectedPath) => containsPath(directory, protectedPath)),
     )
     .sort((a, b) => a.length - b.length)
-    .filter((directory, index, all) =>
-      !all.slice(0, index).some((parent) => containsPath(parent, directory)),
+    .filter(
+      (directory, index, all) =>
+        !all.slice(0, index).some((parent) => containsPath(parent, directory)),
     )
 
   for (const directory of roots) {
@@ -390,9 +397,10 @@ function assertDriverBuildResult(
   environment: NastiEnvironment,
   result: unknown,
 ): asserts result is EnvironmentBuildResult {
-  const output = result != null && typeof result === 'object'
-    ? (result as { output?: unknown }).output
-    : undefined
+  const output =
+    result != null && typeof result === 'object'
+      ? (result as { output?: unknown }).output
+      : undefined
   const hasValidOutput =
     Array.isArray(output) &&
     output.every(
@@ -433,7 +441,14 @@ export function resolveClientEntries(config: ResolvedConfig, html: string | null
     }
   }
   if (entryPoints.length === 0) {
-    const fallbackEntries = ['src/main.ts', 'src/main.tsx', 'src/main.js', 'src/index.ts', 'src/index.tsx', 'src/index.js']
+    const fallbackEntries = [
+      'src/main.ts',
+      'src/main.tsx',
+      'src/main.js',
+      'src/index.ts',
+      'src/index.tsx',
+      'src/index.js',
+    ]
     for (const entry of fallbackEntries) {
       const fullPath = path.resolve(config.root, entry)
       if (fs.existsSync(fullPath)) {
@@ -514,7 +529,8 @@ export async function buildResolvedConfig(
   const initializedEnvironments: NastiEnvironment[] = []
   const buildAppContext = createBuildAppContext(config, environmentResults)
   let clientOutput: BuildResult['output'] = []
-  let buildFailed = false
+  let closeFailed = false
+  let firstCloseError: unknown
 
   try {
     for (const name of buildableNames) {
@@ -535,12 +551,7 @@ export async function buildResolvedConfig(
     for (const plugin of config.plugins) {
       await plugin.afterBuildApp?.(environmentResults, pluginApi, buildAppContext)
     }
-  } catch (error) {
-    buildFailed = true
-    throw error
   } finally {
-    let closeFailed = false
-    let firstCloseError: unknown
     for (const environment of [...initializedEnvironments].reverse()) {
       try {
         await environment.close()
@@ -555,10 +566,9 @@ export async function buildResolvedConfig(
         })
       }
     }
-    if (closeFailed && !buildFailed) {
-      throw firstCloseError
-    }
   }
+  // A build error takes precedence over any failures during cleanup.
+  if (closeFailed) throw firstCloseError
 
   const elapsed = ((performance.now() - startTime) / 1000).toFixed(2)
   const allOutput = [...Object.values(environments).flat(), ...buildAppContext.output]
@@ -568,14 +578,15 @@ export async function buildResolvedConfig(
     return sum + (typeof content === 'string' ? Buffer.byteLength(content) : content.byteLength)
   }, 0)
   const fileCount = allOutput.length
-  const envSuffix =
-    buildableNames.length > 1 ? ` (${buildableNames.join(' + ')})` : ''
+  const envSuffix = buildableNames.length > 1 ? ` (${buildableNames.join(' + ')})` : ''
 
   if (report === 'dev') {
     logger.info(pc.green(`[nasti] built ${buildableNames.join(' + ')} in ${elapsed}s`))
   } else {
     logger.info(pc.green(`✓ built in ${elapsed}s`) + pc.dim(envSuffix))
-    logger.info(pc.dim(`  ${fileCount} files, ${displaySize(totalSize)} total → ${config.build.outDir}/`))
+    logger.info(
+      pc.dim(`  ${fileCount} files, ${displaySize(totalSize)} total → ${config.build.outDir}/`),
+    )
   }
 
   return {
@@ -626,15 +637,18 @@ async function buildClientEnvironment(
     const html = await readHtmlFile(config.root, htmlFile)
     const entryPoints = resolveClientEntries(config, html)
     if (entryPoints.length === 0) {
-      throw new Error('No entry point found. Add a <script> tag to index.html or create src/main.ts')
+      throw new Error(
+        'No entry point found. Add a <script> tag to index.html or create src/main.ts',
+      )
     }
 
     const allPlugins = clientEnv.plugins
 
     // 原生体积报告插件（守卫导入；不可用时走 JS 表格 fallback）
-    const nativeReporter = report === 'dev' || config.logLevel !== 'info'
-      ? null
-      : await tryNativeReporterPlugin(config, logger)
+    const nativeReporter =
+      report === 'dev' || config.logLevel !== 'info'
+        ? null
+        : await tryNativeReporterPlugin(config, logger)
 
     const rolldownPlugins = [
       createOxcTransformPlugin(config, clientEnv),
@@ -707,9 +721,7 @@ async function buildClientEnvironment(
     try {
       await clientEnv.close()
     } catch (closeError) {
-      const normalized = closeError instanceof Error
-        ? closeError
-        : new Error(String(closeError))
+      const normalized = closeError instanceof Error ? closeError : new Error(String(closeError))
       logger.error('[nasti] failed to close client environment after build failure', {
         error: normalized,
       })
@@ -834,12 +846,7 @@ export function replaceEntryScript(
     .relative(path.dirname(resolvedHtmlFile), facadeModuleId)
     .split(path.sep)
     .join('/')
-  const candidates = new Set([
-    rootRelative,
-    `/${rootRelative}`,
-    htmlRelative,
-    `./${htmlRelative}`,
-  ])
+  const candidates = new Set([rootRelative, `/${rootRelative}`, htmlRelative, `./${htmlRelative}`])
   let processed = html
   for (const candidate of candidates) {
     processed = processed.replace(

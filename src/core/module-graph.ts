@@ -1,6 +1,6 @@
 // 模块依赖图 - 用于 HMR 追踪模块关系
 
-import type { ModuleNode, TransformResult } from '../types.js'
+import type { ModuleNode } from '../types.js'
 import { removeTimestampQuery } from './url.js'
 
 export class ModuleGraph {
@@ -216,9 +216,9 @@ export class ModuleGraph {
     const traversed = new Set<ModuleNode>()
 
     const addBoundary = (boundary: ModuleNode, acceptedVia: ModuleNode): void => {
-      if (!boundaries.some((item) =>
-        item.boundary === boundary && item.acceptedVia === acceptedVia
-      )) {
+      if (
+        !boundaries.some((item) => item.boundary === boundary && item.acceptedVia === acceptedVia)
+      ) {
         boundaries.push({ boundary, acceptedVia })
       }
     }

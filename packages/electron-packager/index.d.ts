@@ -1,8 +1,8 @@
 export interface PackOptions {
-  input: string;
-  output: string;
-  unpack?: string[];
+  input: string
+  output: string
+  unpack?: string[]
 }
 
 /** Pack a staged app; rejects on invalid input or existing output/sidecar. */
-export function pack(options: PackOptions): Promise<void>;
+export function pack(options: PackOptions): Promise<void>

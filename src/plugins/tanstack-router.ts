@@ -33,9 +33,11 @@ export function tanstackRouter(options: TanStackRouterOptions = {}): NastiPlugin
   const changed = (file: string, type: 'create' | 'update' | 'delete') => {
     const relative = path.relative(routesDirectory, file)
     if (relative.startsWith('..') || path.isAbsolute(relative)) return
-    void generate({ path: file, type }).then(() => {
-      server?.ws.send({ type: 'full-reload' })
-    }).catch((error) => config.logger.error('[nasti:router] Route generation failed', { error }))
+    void generate({ path: file, type })
+      .then(() => {
+        server?.ws.send({ type: 'full-reload' })
+      })
+      .catch((error) => config.logger.error('[nasti:router] Route generation failed', { error }))
   }
   const added = (file: string) => changed(file, 'create')
   const updated = (file: string) => changed(file, 'update')
@@ -52,16 +54,22 @@ export function tanstackRouter(options: TanStackRouterOptions = {}): NastiPlugin
       if (framework !== config.framework) {
         throw new Error('[nasti:router] Router target and Nasti framework must match.')
       }
-      const { Generator, getConfig } = await importProjectPackage(config.root, '@tanstack/router-generator')
-      const generatorConfig = getConfig({
-        // getConfig resolves relative tmpDir from cwd, not the supplied root.
-        // Keep atomic renames on the project's filesystem by default.
-        tmpDir: path.resolve(config.root, '.nasti/router'),
-        ...options.generator,
-        target: framework,
-        routesDirectory: options.routesDirectory ?? './src/routes',
-        generatedRouteTree: options.generatedRouteTree ?? './src/routeTree.gen.ts',
-      }, config.root)
+      const { Generator, getConfig } = await importProjectPackage(
+        config.root,
+        '@tanstack/router-generator',
+      )
+      const generatorConfig = getConfig(
+        {
+          // getConfig resolves relative tmpDir from cwd, not the supplied root.
+          // Keep atomic renames on the project's filesystem by default.
+          tmpDir: path.resolve(config.root, '.nasti/router'),
+          ...options.generator,
+          target: framework,
+          routesDirectory: options.routesDirectory ?? './src/routes',
+          generatedRouteTree: options.generatedRouteTree ?? './src/routeTree.gen.ts',
+        },
+        config.root,
+      )
       routesDirectory = path.resolve(config.root, generatorConfig.routesDirectory)
       generator = new Generator({ config: generatorConfig, root: config.root })
       await generate()
@@ -74,7 +82,8 @@ export function tanstackRouter(options: TanStackRouterOptions = {}): NastiPlugin
       // Re-adding an already scanned root races immediate saves with Chokidar's
       // ignoreInitial scan. Native root/linked-workspace watches already cover it.
       const relative = path.relative(config.root, routesDirectory)
-      if (relative.startsWith('..') || path.isAbsolute(relative)) server.watcher.add(routesDirectory)
+      if (relative.startsWith('..') || path.isAbsolute(relative))
+        server.watcher.add(routesDirectory)
       server.watcher.on('add', added).on('change', updated).on('unlink', removed)
     },
     async closeServer() {

@@ -30,7 +30,7 @@ export function cssPlugin(
       // 匹配 .css 文件与 .css 结尾的虚拟模块（如 Vue style 子块
       // `App.vue?vue&type=style&index=0&lang.css`）；?raw / ?url 交给 assets 插件
       const [file, query = ''] = id.split('?', 2)
-      const isCssRequest = file.endsWith('.css') || /\.css$/.test(id)
+      const isCssRequest = file.endsWith('.css') || id.endsWith('.css')
       if (!isCssRequest) return null
       if (query === 'raw' || query === 'url') return null
 
@@ -51,9 +51,7 @@ export function cssPlugin(
       const escaped = JSON.stringify(rewritten)
       const normalizedId = normalizeCssModuleId(id)
       const cssModule = { id: normalizedId, source: code, code: rewritten }
-      const map = config.build.sourcemap
-        ? createIdentitySourceMap(code, id)
-        : undefined
+      const map = config.build.sourcemap ? createIdentitySourceMap(code, id) : undefined
       engine?.modules.set(normalizedId, cssModule)
       this.environment?.setCssModule?.(cssModule)
 

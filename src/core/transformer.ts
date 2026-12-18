@@ -1,5 +1,5 @@
 // OXC Transform 封装 - 高性能 TS/JSX/TSX 转译
-import { transformSync } from 'oxc-transform'
+import { transformSync } from 'rolldown/utils'
 import type { ReactFileFilter, ResolvedReactOptions } from '../types.js'
 
 export interface TransformOptions {
@@ -36,9 +36,7 @@ const SVELTE_EXTENSION = /\.svelte$/
 
 export function shouldTransform(id: string): boolean {
   return (
-    TS_EXTENSIONS.test(id) ||
-    JSX_EXTENSIONS.test(id) ||
-    (JS_EXTENSIONS.test(id) && false) // JS 文件默认不转译，除非包含 JSX
+    TS_EXTENSIONS.test(id) || JSX_EXTENSIONS.test(id) || (JS_EXTENSIONS.test(id) && false) // JS 文件默认不转译，除非包含 JSX
   )
 }
 
@@ -54,24 +52,26 @@ export function transformCode(
   code: string,
   options: TransformOptions = {},
 ): TransformOutput {
-  const isTS = TS_EXTENSIONS.test(filename) || /\.tsx$/.test(filename)
+  const isTS = TS_EXTENSIONS.test(filename) || filename.endsWith('.tsx')
   const isJSX = JSX_EXTENSIONS.test(filename)
 
   const result = transformSync(filename, code, {
     typescript: isTS ? {} : undefined,
-    jsx: options.preserveJsx ? 'preserve' : options.jsx || isJSX
-      ? {
-          runtime: options.jsxRuntime ?? 'automatic',
-          importSource: options.jsxImportSource ?? 'react',
-          refresh: options.reactRefresh ?? false,
-        }
-      : undefined,
+    jsx: options.preserveJsx
+      ? 'preserve'
+      : options.jsx || isJSX
+        ? {
+            runtime: options.jsxRuntime ?? 'automatic',
+            importSource: options.jsxImportSource ?? 'react',
+            refresh: options.reactRefresh ?? false,
+          }
+        : undefined,
     sourcemap: options.sourcemap ?? true,
     target: options.target,
   })
 
-  if (result.errors && result.errors.length > 0) {
-    const msg = result.errors.map((e: any) => e.message ?? String(e)).join('\n')
+  if (result.errors.length > 0) {
+    const msg = result.errors.map((error) => error.message).join('\n')
     throw new Error(`OXC transform failed for ${filename}:\n${msg}`)
   }
 
@@ -84,9 +84,7 @@ export function transformCode(
 /** 与 @vitejs/plugin-react 一致的线性预筛选，宁可误报也不漏掉组件或 Hook。 */
 export const defaultReactCompilerCodeFilter = /forwardRef|memo|\b(?:[A-Z]|use[A-Z0-9])/
 
-let reactCompilerImplementation:
-  | typeof import('oxc-transform-react')
-  | undefined
+let reactCompilerImplementation: typeof import('oxc-transform-react') | undefined
 
 /**
  * React 专用转换入口。默认仍走既有同步 OXC 管线；仅在显式开启 Compiler 时
@@ -128,7 +126,7 @@ export async function transformReactCode(
       refresh: options.consumer === 'client' && !!options.reactRefresh,
     },
     reactCompiler: shouldCompile
-      ? compilerOptions as import('oxc-transform-react').ReactCompilerOptions
+      ? (compilerOptions as import('oxc-transform-react').ReactCompilerOptions)
       : false,
     sourcemap: options.sourcemap ?? true,
   })
@@ -136,9 +134,7 @@ export async function transformReactCode(
     (error) => `${error.message}${error.codeframe ? `\n${error.codeframe}` : ''}`,
   )
   if (result.fatal) {
-    throw new Error(
-      diagnostics.join('\n\n') || `React Compiler transform failed for ${filename}`,
-    )
+    throw new Error(diagnostics.join('\n\n') || `React Compiler transform failed for ${filename}`)
   }
   for (const diagnostic of diagnostics) options.onWarning?.(diagnostic)
   return {
@@ -192,12 +188,14 @@ async function loadReactCompiler(): Promise<typeof import('oxc-transform-react')
 }
 
 /** 获取文件的模块类型 */
-export function getModuleType(id: string): 'ts' | 'tsx' | 'js' | 'jsx' | 'css' | 'json' | 'vue' | 'svelte' | 'asset' {
-  if (/\.tsx$/.test(id)) return 'tsx'
-  if (/\.ts$/.test(id) || /\.mts$/.test(id)) return 'ts'
-  if (/\.jsx$/.test(id)) return 'jsx'
-  if (/\.css$/.test(id)) return 'css'
-  if (/\.json$/.test(id)) return 'json'
+export function getModuleType(
+  id: string,
+): 'ts' | 'tsx' | 'js' | 'jsx' | 'css' | 'json' | 'vue' | 'svelte' | 'asset' {
+  if (id.endsWith('.tsx')) return 'tsx'
+  if (id.endsWith('.ts') || id.endsWith('.mts')) return 'ts'
+  if (id.endsWith('.jsx')) return 'jsx'
+  if (id.endsWith('.css')) return 'css'
+  if (id.endsWith('.json')) return 'json'
   if (VUE_EXTENSION.test(id)) return 'vue'
   if (SVELTE_EXTENSION.test(id)) return 'svelte'
   if (JS_EXTENSIONS.test(id)) return 'js'

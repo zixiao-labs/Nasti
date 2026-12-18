@@ -16,7 +16,7 @@ const STYLE_RE = /^(.+\.svelte)\?svelte&type=style&lang\.css$/
  */
 export function sveltePlugin(config: ResolvedConfig): NastiPlugin {
   let compiler: Promise<any> | undefined
-  const loadCompiler = () => compiler ??= importProjectPackage(config.root, 'svelte/compiler')
+  const loadCompiler = () => (compiler ??= importProjectPackage(config.root, 'svelte/compiler'))
   const development = config.mode === 'development'
   const compile = async (source: string, filename: string, server: boolean) => {
     const svelte = await loadCompiler()
@@ -71,9 +71,10 @@ export function sveltePlugin(config: ResolvedConfig): NastiPlugin {
       const server = this.environment?.consumer === 'server'
       if (COMPONENT_RE.test(id)) {
         const result = await compile(code, id, server)
-        const cssImport = !server && result.css?.code
-          ? `\nimport ${JSON.stringify(`${id}?svelte&type=style&lang.css`)};\n`
-          : ''
+        const cssImport =
+          !server && result.css?.code
+            ? `\nimport ${JSON.stringify(`${id}?svelte&type=style&lang.css`)};\n`
+            : ''
         return { code: result.js.code + cssImport, map: result.js.map }
       }
 

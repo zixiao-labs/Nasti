@@ -10,7 +10,19 @@ import type {
 
 const defaultResolve: Required<ResolveConfig> = {
   alias: {},
-  extensions: ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs', '.json', '.vue', '.svelte'],
+  extensions: [
+    '.ts',
+    '.tsx',
+    '.mts',
+    '.cts',
+    '.js',
+    '.jsx',
+    '.mjs',
+    '.cjs',
+    '.json',
+    '.vue',
+    '.svelte',
+  ],
   conditions: ['import', 'module', 'browser', 'default'],
   mainFields: ['module', 'jsnext:main', 'jsnext', 'main'],
   noExternal: [],
@@ -72,7 +84,9 @@ export const defaultReact: ResolvedReactOptions = {
   compiler: false,
 }
 
-export const defaults: Required<Omit<NastiConfig, 'plugins' | 'customLogger' | 'environments' | 'experimental'>> & {
+export const defaults: Required<
+  Omit<NastiConfig, 'plugins' | 'customLogger' | 'environments' | 'experimental'>
+> & {
   plugins: []
   experimental: Required<ExperimentalOptions>
 } = {

@@ -45,12 +45,7 @@ export function defineConfig(config: NastiConfig): NastiConfig {
   return config
 }
 
-const CONFIG_FILES = [
-  'nasti.config.ts',
-  'nasti.config.js',
-  'nasti.config.mjs',
-  'nasti.config.mts',
-]
+const CONFIG_FILES = ['nasti.config.ts', 'nasti.config.js', 'nasti.config.mjs', 'nasti.config.mts']
 
 export async function loadConfigFromFile(root: string): Promise<NastiConfig> {
   for (const file of CONFIG_FILES) {
@@ -84,10 +79,10 @@ export function detectFramework(root: string): Framework {
     try {
       const pkg = JSON.parse(fs.readFileSync(packagePath, 'utf-8'))
       const dependencies = {
-        ...(pkg.dependencies ?? {}),
-        ...(pkg.devDependencies ?? {}),
-        ...(pkg.peerDependencies ?? {}),
-        ...(pkg.optionalDependencies ?? {}),
+        ...pkg.dependencies,
+        ...pkg.devDependencies,
+        ...pkg.peerDependencies,
+        ...pkg.optionalDependencies,
       }
       const hasVue = 'vue' in dependencies || '@vue/runtime-dom' in dependencies
       const hasReact = 'react' in dependencies || 'react-dom' in dependencies
@@ -127,12 +122,12 @@ function containsComponentFile(dir: string, extension: string, depth = 0): boole
 }
 
 async function loadTsConfig(filePath: string): Promise<NastiConfig> {
-  // 使用 oxc-transform 转译 TS 配置文件
-  const { transformSync } = await import('oxc-transform')
+  const { transformSync } = await import('rolldown/utils')
   const code = fs.readFileSync(filePath, 'utf-8')
   const result = transformSync(filePath, code, {
     typescript: {},
   })
+  if (result.errors.length) throw result.errors[0]
 
   // 每次加载独占一个临时模块，并放在配置文件旁以保留相对导入的解析规则。
   const tmpFile = `${filePath}.timestamp-${Date.now()}-${randomUUID()}.mjs`
@@ -170,10 +165,7 @@ export async function resolveConfig(
   const merged: NastiConfig = deepMerge(deepMerge({}, fileConfig), inlineConfig)
 
   // 收集插件
-  const rawPlugins: NastiPlugin[] = [
-    ...(fileConfig.plugins ?? []),
-    ...(inlineConfig.plugins ?? []),
-  ]
+  const rawPlugins: NastiPlugin[] = [...(fileConfig.plugins ?? []), ...(inlineConfig.plugins ?? [])]
 
   // mode：merged.mode 优先，否则按 command 取默认。env（传给 plugin.config）
   // 与最终 resolved.mode 共用此值，避免二者分叉（否则 loadEnv 会按错误的
@@ -221,9 +213,7 @@ export async function resolveConfig(
       jsxImportSource: merged.react?.jsxImportSource ?? defaultReact.jsxImportSource,
       jsxRuntime: merged.react?.jsxRuntime ?? defaultReact.jsxRuntime,
       compiler:
-        merged.react?.compiler === true
-          ? {}
-          : (merged.react?.compiler ?? defaultReact.compiler),
+        merged.react?.compiler === true ? {} : (merged.react?.compiler ?? defaultReact.compiler),
     },
     solid: { hydratable: merged.solid?.hydratable ?? true },
     command,
@@ -268,13 +258,10 @@ export async function resolveConfig(
   const rawUserEnvironments: Record<string, EnvironmentOptions> = {
     client: {},
     ssr: {},
-    ...(merged.environments ?? {}),
+    ...merged.environments,
   }
   const userEnvironments = Object.fromEntries(
-    Object.entries(rawUserEnvironments).map(([name, options]) => [
-      name,
-      deepMerge({}, options),
-    ]),
+    Object.entries(rawUserEnvironments).map(([name, options]) => [name, deepMerge({}, options)]),
   ) as Record<string, EnvironmentOptions>
   for (const [name, envOptions] of Object.entries(userEnvironments)) {
     for (const plugin of rawPlugins) {
@@ -301,7 +288,10 @@ export async function resolveConfig(
         const { css, ...environmentBuild } = envOptions.build
         Object.assign(resolved.build, {
           ...environmentBuild,
-          rolldownOptions: deepMerge(resolved.build.rolldownOptions, environmentBuild.rolldownOptions ?? {}),
+          rolldownOptions: deepMerge(
+            resolved.build.rolldownOptions,
+            environmentBuild.rolldownOptions ?? {},
+          ),
         })
         if (css) resolved.build.css = { ...resolved.build.css, ...css }
       }
@@ -345,13 +335,17 @@ export async function resolveConfig(
         mainFields:
           envOptions.resolve?.mainFields ??
           (consumer === 'server' ? ['module', 'main'] : [...resolved.resolve.mainFields]),
-        noExternal: envOptions.resolve?.noExternal ??
+        noExternal:
+          envOptions.resolve?.noExternal ??
           (resolved.resolve.noExternal === true ? true : [...resolved.resolve.noExternal]),
       },
       build: {
         ...resolved.build,
         ...envOptions.build,
-        rolldownOptions: deepMerge(resolved.build.rolldownOptions, envOptions.build?.rolldownOptions ?? {}),
+        rolldownOptions: deepMerge(
+          resolved.build.rolldownOptions,
+          envOptions.build?.rolldownOptions ?? {},
+        ),
         css: { ...resolved.build.css, ...envOptions.build?.css },
         // 非 client 环境默认产出到 <outDir>/<envName>（如 dist/ssr），可显式覆盖
         outDir: envOptions.build?.outDir ?? path.join(resolved.build.outDir, name),
@@ -373,11 +367,13 @@ export async function resolveConfig(
   assertClientEnvironmentMirror(resolved)
 
   // 过滤插件（apply 为函数时可安全访问已初始化的 resolved）
-  const filteredPlugins = orderPlugins(rawPlugins.filter((p) => {
-    if (!p.apply) return true
-    if (typeof p.apply === 'function') return p.apply(resolved, env)
-    return p.apply === command
-  }))
+  const filteredPlugins = orderPlugins(
+    rawPlugins.filter((p) => {
+      if (!p.apply) return true
+      if (typeof p.apply === 'function') return p.apply(resolved, env)
+      return p.apply === command
+    }),
+  )
   resolved.plugins = filteredPlugins
 
   // setup 是 configResolved 前的单次初始化阶段；环境驱动与后续生命周期
@@ -406,10 +402,7 @@ export async function resolveConfig(
   return resolved
 }
 
-function normalizeEnvironmentEntries(
-  entry: string | string[] | undefined,
-  root: string,
-): string[] {
+function normalizeEnvironmentEntries(entry: string | string[] | undefined, root: string): string[] {
   const entries = Array.isArray(entry) ? entry : entry ? [entry] : []
   return entries.map((item) => path.resolve(root, item))
 }
@@ -434,8 +427,8 @@ export function detectNativeDeps(root: string): string[] {
     return []
   }
   const deps = {
-    ...(pkg.dependencies ?? {}),
-    ...(pkg.optionalDependencies ?? {}),
+    ...pkg.dependencies,
+    ...pkg.optionalDependencies,
   }
   // 已知需要外部化的 Electron 生态 native 模块
   const KNOWN_NATIVE = new Set([
@@ -488,7 +481,10 @@ function hasDotNodeFile(dir: string, depth = 0): boolean {
     const entries = fs.readdirSync(dir, { withFileTypes: true })
     for (const e of entries) {
       if (e.isFile() && e.name.endsWith('.node')) return true
-      if (e.isDirectory() && (e.name === 'build' || e.name === 'prebuilds' || e.name === 'Release')) {
+      if (
+        e.isDirectory() &&
+        (e.name === 'build' || e.name === 'prebuilds' || e.name === 'Release')
+      ) {
         if (hasDotNodeFile(path.join(dir, e.name), depth + 1)) return true
       }
     }

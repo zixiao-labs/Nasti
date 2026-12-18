@@ -14,10 +14,27 @@ allowBuilds:
 # 根本用不到实体包。故关闭自动安装。
 autoInstallPeers: false
 
+minimumReleaseAgeExclude:
+  # Exact release pins only; do not exempt the entire Rolldown scope.
+  - '@rolldown/binding-android-arm-eabi@1.5.1'
+  - '@rolldown/binding-android-arm64@1.5.1'
+  - '@rolldown/binding-darwin-arm64@1.5.1'
+  - '@rolldown/binding-darwin-x64@1.5.1'
+  - '@rolldown/binding-freebsd-x64@1.5.1'
+  - '@rolldown/binding-linux-arm-gnueabihf@1.5.1'
+  - '@rolldown/binding-linux-arm64-gnu@1.5.1'
+  - '@rolldown/binding-linux-arm64-musl@1.5.1'
+  - '@rolldown/binding-linux-ppc64-gnu@1.5.1'
+  - '@rolldown/binding-linux-s390x-gnu@1.5.1'
+  - '@rolldown/binding-linux-x64-gnu@1.5.1'
+  - '@rolldown/binding-linux-x64-musl@1.5.1'
+  - '@rolldown/binding-openharmony-arm64@1.5.1'
+  - '@rolldown/binding-wasm32-wasi@1.5.1'
+  - '@rolldown/binding-win32-arm64-msvc@1.5.1'
+  - '@rolldown/binding-win32-x64-msvc@1.5.1'
+  - rolldown@1.5.1
+  - ws@8.23.3
+
 overrides:
   # vgpu@0.6.0 固定了有漏洞的 2.0.0；上游升级后移除此 override。
   'vgpu@0.6.0>@modelcontextprotocol/server': '2.3.1'
-
-minimumReleaseAgeExclude:
-  # Explicit integration baseline; do not exempt the package or scope generally.
-  - 'preact-render-to-string@6.8.3'

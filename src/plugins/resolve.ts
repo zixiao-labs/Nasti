@@ -15,9 +15,7 @@ export function resolvePlugin(
   const require = createRequire(path.resolve(config.root, 'package.json'))
 
   // 长 key 优先，避免 `@` 抢在 `@/utils` 之前
-  const aliasEntries = Object.entries(alias).sort(
-    ([a], [b]) => b.length - a.length,
-  )
+  const aliasEntries = Object.entries(alias).sort(([a], [b]) => b.length - a.length)
 
   // Vue：require.resolve('vue') 走 CJS 解析，命中 `main` 指向的「含编译器全量构建」。
   // 预编译 SFC 的应用只需 runtime，应指向 `module` 字段的 runtime-only esm-bundler 构建，
@@ -117,7 +115,10 @@ export function resolvePlugin(
       return null
     },
 
-    load(id) {
+    load(id, loadOptions) {
+      // Only the unbundled plugin container needs a JS wrapper. Rolldown passes
+      // LoadExtraOptions and must see the original JSON for its native loader.
+      if (loadOptions) return null
       // 虚拟模块（Vite 约定的 `\0` 前缀）交给提供它的插件处理
       if (id.startsWith('\0') || id.includes('?')) return null
       // JSON 文件包装为 ES 模块
