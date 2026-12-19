@@ -53,7 +53,7 @@ npx nasti build
 
 ### Agent Skill（pnpm）
 
-从 2.11.0 起，Nasti 随 npm 包提供 [`nasti` Agent Skill](./skills/nasti/SKILL.md)，供编码 Agent 查阅配置、命令、框架用法和 Vite 迁移注意事项。使用 [pnpm 12.11.0 或更新版本](https://pnpm.io/agent-skills)：
+从 2.11.0 起，Nasti 随 npm 包提供 [`nasti` Agent Skill](./skills/nasti/SKILL.md)，供编码 Agent 查阅配置、命令、框架用法和 Vite 迁移注意事项。3.3.1 还补充了 `--bundle` 代理配置、HMR 和插件诊断、Vue Vize、TanStack 迁移及 Rolldown 分块指南。使用 [pnpm 12.11.0 或更新版本](https://pnpm.io/agent-skills)：
 
 ```bash
 pnpm add -D @nasti-toolchain/nasti
