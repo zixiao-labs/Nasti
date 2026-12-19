@@ -63,7 +63,9 @@ export default defineConfig({
 - Use `build.rolldownOptions` for Rolldown input options such as `external` and `treeshake`. Use `build.rolldownOptions.output.codeSplitting` for chunk rules, not Vite's `build.rollupOptions` or Rolldown's old `advancedChunks`. `build.outDir` controls the output location.
 - For programmatic use, import `build` or `createServer` from `@nasti-toolchain/nasti`. Call `server.listen()` to serve requests and close the server when its owner exits or a test finishes.
 
-For Rolldown 1.5, migrate `experimentalInlineCommonChunks` to `build.rolldownOptions.output.codeSplitting.inlineChunks`. Prefer `onLog` for diagnostics. Let Rolldown load JSON in builds and bundled dev; don't add a JSON transform just because unbundled dev serves JSON imports as JavaScript.
+For Rolldown 1.5, migrate `experimentalInlineCommonChunks` to `build.rolldownOptions.output.codeSplitting.inlineChunks`. Enable it only for ESM output and explicitly set `build.rolldownOptions.preserveEntrySignatures` to `false` or `'exports-only'`. Keep `strictExecutionOrder` enabled and leave `preserveModules` and `experimental.onDemandWrapping` disabled.
+
+Prefer `onLog` for diagnostics. Let Rolldown load JSON in builds and bundled dev; don't add a JSON transform just because unbundled dev serves JSON imports as JavaScript.
 
 ## Choose framework support
 
@@ -77,7 +79,7 @@ Set `framework` explicitly when multiple runtimes are present or automatic detec
 | `svelte` | Svelte 5 provides `svelte/compiler`. Nasti supports Svelte components, not SvelteKit routing or adapters. |
 | `preact` | `preact` and, for HMR, `@prefresh/core` and `@prefresh/utils`. For TSX, set `jsx: "react-jsx"` and `jsxImportSource: "preact"` in `tsconfig.json`. Nasti doesn't alias React to Preact automatically. |
 
-For Vue's opt-in Vize beta, use Node.js 22.12+ and run `pnpm add -D @vizejs/native@0.878.0` in the app. Set `environments.client.vue.compiler` to `'vize'` only for client-side VDOM components. Hot updates reset component-local state. Keep the default `@vue/compiler-sfc` for SSR, Vapor, or Node.js 20.
+For Vue's opt-in Vize beta, use Node.js 22.12+ and run `pnpm add -D @vizejs/native@0.878.0` in the app. Set `environments.client.vue.compiler` to `'vize'` only for client-side VDOM components. Vize doesn't convert static template URLs such as `<img src="./logo.png">` into imports. Import `logo` from `./logo.png` in the script and bind `<img :src="logo">` so the production build includes the image. Hot updates reset component-local state. Keep the default `@vue/compiler-sfc` for SSR, Vapor, or Node.js 20.
 
 Use `tanstackRouter()` for a Router SPA and keep its `index.html`. For native Start, use `tanstackStart()` instead and verify both server and client builds. When upgrading to Nasti 3, check the Router generator version for both adapters and the Start compiler versions for native Start against the [migration guide](https://github.com/zixiao-labs/Nasti/blob/v3.3.0/MIGRATION_3.0.md).
 
@@ -85,7 +87,7 @@ For Electron, configure the `electron` entries and use `nasti electron` for dev 
 
 ## Inspect dev and HMR
 
-- Compare `pnpm exec nasti dev` with experimental `pnpm exec nasti dev --bundle`. Bundled dev uses lazy compilation and reloads by default. If edits only fail behind a proxy, forward `GET /__rolldown_hmr_patch.js` and `POST /__rolldown_hmr_have` to the actual listening port. Don't use the old lazy endpoints or enable global CORS as a workaround.
+- Compare `pnpm exec nasti dev` with experimental `pnpm exec nasti dev --bundle`. Bundled dev uses lazy compilation and reloads by default. Configure the proxy to forward the WebSocket connection for update and reload broadcasts, `GET /__rolldown_hmr_patch.js`, and `POST /__rolldown_hmr_have` to the actual listening port. Don't use the old lazy endpoints or enable global CORS as a workaround.
 - In a plugin's `configureServer(server)`, use `server.devtools.getSnapshot()` to inspect native module graphs by environment. Use `server.devtools.subscribe(listener)` for plugin hook timings and HMR broadcasts; call the returned function to unsubscribe. A broadcast doesn't confirm browser acceptance. Native graphs and HMR events don't cover Rolldown's bundled runtime.
 
 ## Diagnose and verify
