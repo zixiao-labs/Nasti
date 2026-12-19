@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.3.1
+
+- Update the bundled `nasti` Agent Skill for Nasti 3.3, including bundled dev
+  proxy routes, HMR and plugin diagnostics, Vue Vize, TanStack migration and
+  Rolldown chunk options. No runtime changes.
+
 ## 3.3.0
 
 - Upgrade to Rolldown `1.5.1`. Use its `rolldown/utils` parser and transformer
