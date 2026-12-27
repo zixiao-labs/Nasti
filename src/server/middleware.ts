@@ -593,7 +593,7 @@ export async function transformRequest(
       development: true,
       reactRefresh: useRefresh,
       sourcemap: true,
-      target: ctx.environment?.options.build.target ?? config.build.target,
+      build: ctx.environment?.options.build ?? config.build,
       onWarning: (message) => config.logger.warn(`[nasti:react] ${message}`),
     })
     if (result) {
@@ -605,13 +605,13 @@ export async function transformRequest(
         wrappedWithRefresh = true
       }
     }
-  } else if (shouldTransform(filePath)) {
+  } else if (shouldTransform(filePath, code)) {
     const result = transformCode(filePath, code, {
       sourcemap: true,
       preserveJsx: config.framework === 'solid',
       jsxRuntime: 'automatic',
       jsxImportSource: 'vue',
-      target: ctx.environment?.options.build.target ?? config.build.target,
+      build: ctx.environment?.options.build ?? config.build,
     })
     code = result.code
     if (result.map) map = JSON.parse(result.map)

@@ -467,7 +467,7 @@ function createBundledOxcRefreshPlugin(config: ResolvedConfig) {
         development: true,
         reactRefresh: true,
         sourcemap: true,
-        target: config.build.target,
+        build: config.build,
         onWarning: (message) => config.logger.warn(`[nasti:react] ${message}`),
       })
       if (!result) return null

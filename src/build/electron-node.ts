@@ -81,11 +81,13 @@ export async function bundleElectronNode(
                   consumer: 'server',
                   development: config.mode === 'development',
                   sourcemap: !!sourcemap,
+                  build: config.build,
                   target: config.electron.nodeTarget,
                   onWarning: (message) => config.logger.warn(`[nasti:react] ${message}`),
                 })
-              : shouldTransform(id)
+              : shouldTransform(id, code)
                 ? transformCode(id, code, {
+                    build: config.build,
                     sourcemap: !!sourcemap,
                     jsxRuntime: 'automatic',
                     jsxImportSource: 'vue',

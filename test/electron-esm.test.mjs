@@ -178,6 +178,17 @@ test('Electron CJS remains supported and resolves import/require conditions sepa
   })
 })
 
+test('Electron CJS keeps external star exports alongside the default export', async (t) => {
+  const root = fixture(t, 'cjs')
+  write(root, 'main.mts', `export * from 'node:path'; export default 'app'`)
+  const { mainFile } = await buildElectron({ root })
+  const { stdout } = await execFileAsync(process.execPath, [
+    '-e',
+    `const app = require(${JSON.stringify(mainFile)}); console.log(app.default, app.basename('/a/b'))`,
+  ])
+  assert.equal(stdout.trim(), 'app b')
+})
+
 test('Electron aliases use NodeNext extensions and mode/custom package resolution in dev and build', async (t) => {
   const root = fixture(t)
   write(

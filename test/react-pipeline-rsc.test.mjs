@@ -103,6 +103,29 @@ test('native React Compiler only optimizes client consumers', async (t) => {
   assert.match(serverCode, /react\/jsx-runtime/)
 })
 
+test('React Compiler dev lowers side-effect-only decorators with ESM helpers', async (t) => {
+  const root = fixture(t)
+  write(
+    root,
+    'src/counter.ts',
+    `function double() { return { init(n: number) { return n * 2 } } }
+     class Counter { @double accessor count = 21 }
+     globalThis.counter = new Counter().count`,
+  )
+  const server = await createServer({
+    root,
+    framework: 'react',
+    react: { compiler: true },
+    server: { hmr: false },
+    logLevel: 'silent',
+  })
+  t.after(() => server.close())
+  const { code, map } = await server.transformRequest('/src/counter.ts')
+  assert.doesNotMatch(code, /@double|accessor count|\brequire\(/)
+  assert.match(code, /\/@modules\/@oxc-project\/runtime\/helpers\//)
+  assert.match(map.sourcesContent[0], /init\(n: number\)/)
+})
+
 test('native React Compiler skips files outside the transform extensions', async (t) => {
   const root = fixture(t)
   write(root, 'index.html', '<script type="module" src="/src/plain.js"></script>\n')

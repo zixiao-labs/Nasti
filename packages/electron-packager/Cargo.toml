@@ -17,12 +17,8 @@ napi-build = { version = "2", optional = true }
 napi = { version = "3", default-features = false, features = ["napi4"], optional = true }
 napi-derive = { version = "3", optional = true }
 anyhow = "1"
+hex = "0.4"
 rayon = "1"
 serde_json = "1"
-sha2 = "0.10"
+sha2 = "0.11"
 tempfile = "3"
-
-# sha2 0.10 的 AArch64 硬件 SHA 后端需要显式开启；
-# 不使用 target-cpu=native，产物仍通过运行时 CPU 检测回退。
-[target.'cfg(target_arch = "aarch64")'.dependencies]
-sha2 = { version = "0.10", features = ["asm-aarch64"] }

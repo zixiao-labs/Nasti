@@ -17,7 +17,7 @@ export function reactPlugin(config: ResolvedConfig, environment: EnvironmentInst
         consumer: environment.consumer,
         development: config.mode === 'development',
         sourcemap: !!environment.options.build.sourcemap,
-        target: environment.options.build.target,
+        build: environment.options.build,
         onWarning: (message) => config.logger.warn(`[nasti:react] ${message}`),
       })
       if (!result) return null

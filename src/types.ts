@@ -487,6 +487,17 @@ export interface NastiPlugin {
       | undefined
       | Promise<string | { code: string; map?: unknown } | null | undefined>
   >
+  /**
+   * Rolldown 1.6 实验钩子：所有 renderChunk 完成后、压缩和计算 hash 前执行。
+   * 返回以临时文件名为键的编辑 Map；不要直接修改 bundle 或改变模块依赖关系。
+   */
+  renderBundle?: NastiPluginHook<
+    'renderBundle',
+    (
+      this: RenderChunkContext,
+      ...args: Parameters<RolldownObjectHook<'renderBundle'>['handler']>
+    ) => ReturnType<RolldownObjectHook<'renderBundle'>['handler']>
+  >
   /** 向 chunk hash 折叠额外输入（如该 chunk 关联的 CSS 内容），保证缓存正确性 */
   augmentChunkHash?: NastiPluginHook<
     'augmentChunkHash',
@@ -749,7 +760,7 @@ export interface EnvironmentInstance {
 }
 
 /**
- * renderChunk / augmentChunkHash 的 `this`：Rolldown 真实插件上下文的最小可用面。
+ * Rolldown 输出钩子的 `this`：真实插件上下文的最小可用面。
  * 与 {@link PluginContext}（dev/buildStart 用的 stub）不同，这里的 emitFile 返回
  * referenceId，getFileName 能解析出带 hash 的最终文件名。
  */

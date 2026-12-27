@@ -64,7 +64,7 @@ worker 上限仍为 8，同时调用多个 pack 会累加资源，应由调用�
 - 单文件大小最大 `u32::MAX`，扫描阶段拒绝更大的 packed/unpacked 文件（Electron FileInfo.size 为 uint32）。Pickle header string 长度最大 `i32::MAX`，外层 payload 使用 checked u32；不靠分配 2 GiB 测边界。依赖候选 manifest 用预建 `HashSet<PathBuf>` 查询，避免每次线性扫描完整文件索引。
 - 路径排序、header 与文件写出串行确定性；按文件并行计算 SHA256，固定 4 MiB integrity blocks。与当前官方 `@electron/asar` 一致，只有空文件有一个空内容块 hash，非空文件末尾不追加空块。并发上限 `min(available_parallelism, 8)`，每 worker 至多 4 MiB 数据 buffer；metadata/header/hash 数组随文件数及块数增长，不将整个大文件读入内存。
 - 写出阶段再次流式计算 hash，与预计算结果核对，并复查目录快照。两遍读取/再次 hashing 是当前一致性保护的成本，不承诺性能提升。
-- AArch64 保留 `sha2` 的 `asm-aarch64` 硬件 SHA 后端，运行时 CPU 检测支持回退；不使用 `target-cpu=native`。
+- `sha2` 0.11 默认在 AArch64 上运行时检测硬件 SHA 支持并自动回退，无需 `asm-aarch64` 或 `target-cpu=native`。
 - 正常错误时临时目录自动清理，完整数据校验后才发布。ASAR 使用同文件系统 hard-link 原子 no-clobber 发布；需要支持 hard links。sidecar 先独占创建，失败会清理本次创建的目录。ASAR 与 sidecar 不是跨文件原子事务；断电、强制 kill、文件系统清理失败可能留下临时目录或 sidecar，需要人工清理，不能当成成功。
 - **打包期间源目录和输出父目录必须保持不变。不是恶意并发修改的安全边界**：metadata/hash 复查能发现常见修改，但不是完整文件系统快照、无 OS 级目录锁，不能宣称抵抗 symlink 替换/TOCTOU 攻击。
 - 不支持非 UTF-8 文件名、压缩、transform、glob unpack、dedup、symlink、跨平台 installer；大目录仍需在内存保存 header 与文件索引。

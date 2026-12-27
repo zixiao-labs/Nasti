@@ -9,17 +9,17 @@
   },
   "dependencies": {
     "@nasti-toolchain/tanstack-shared": "workspace:*",
-    "@tanstack/solid-router": "1.170.44",
-    "@tanstack/solid-start": "1.170.1",
-    "solid-js": "1.9.20"
+    "@tanstack/solid-router": "1.171.1",
+    "@tanstack/solid-start": "1.170.3",
+    "solid-js": "1.9.21"
   },
   "devDependencies": {
-    "@babel/core": "^7.29.17",
+    "@babel/core": "^7.29.21",
     "@nasti-toolchain/nasti": "workspace:*",
-    "@tanstack/router-generator": "1.169.1",
-    "@tanstack/start-plugin-core": "1.173.1",
+    "@tanstack/router-generator": "1.169.3",
+    "@tanstack/start-plugin-core": "1.173.3",
     "babel-preset-solid": "1.9.19",
     "solid-refresh": "0.7.8",
-    "typescript": "^6.0.3"
+    "typescript": "^7.1.2"
   }
 }

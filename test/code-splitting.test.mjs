@@ -7,7 +7,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-import { build, resolveConfig } from '../dist/index.js'
+import { build, createServer, resolveConfig } from '../dist/index.js'
 
 const sharedModule = /[\\/]shared\.ts$/
 
@@ -88,6 +88,86 @@ test('inlineChunks embeds a small shared module in lazy routes without disabling
   for (const route of routes) assert.ok(route.moduleIds.some((id) => sharedModule.test(id)))
 })
 
+test('renderBundle sees every rendered chunk and its edits participate in hashing', async (t) => {
+  const root = fixture(t)
+  const render = async (label) => {
+    const result = await build({
+      root,
+      logLevel: 'silent',
+      plugins: [
+        {
+          name: 'fixture:edit',
+          renderBundle: {
+            order: 'post',
+            async handler(_options, bundle) {
+              assert.equal(this.environment.name, 'client')
+              const entry = Object.values(bundle).find((chunk) => chunk.isEntry)
+              const lazy = bundle[entry.dynamicImports[0]]
+              assert.match(lazy.code, /after-renderChunk/)
+              assert.match(entry.code, /first-edit/)
+              return new Map([[entry.fileName, { code: entry.code.replace('first-edit', label) }]])
+            },
+          },
+        },
+        {
+          name: 'fixture:collect',
+          renderChunk(code, chunk) {
+            if (chunk.isDynamicEntry) return `${code}\nconsole.log("after-renderChunk");`
+          },
+          renderBundle(_options, bundle) {
+            const entry = Object.values(bundle).find((chunk) => chunk.isEntry)
+            return new Map([
+              [entry.fileName, { code: `${entry.code}\nconsole.log("first-edit");` }],
+            ])
+          },
+        },
+      ],
+    })
+    return result.output.find((chunk) => chunk.isEntry)
+  }
+  const a = await render('first-build')
+  const b = await render('second-build')
+  assert.match(a.code, /first-build/)
+  assert.match(b.code, /second-build/)
+  assert.notEqual(a.fileName, b.fileName)
+})
+
+test('standard decorators and accessors use embedded helpers in dev and both builds', async (t) => {
+  const root = fixture(t)
+  fs.writeFileSync(
+    path.join(root, 'src/main.ts'),
+    `
+    function double() { return { init(value: number) { return value * 2 } } }
+    class Counter { @double accessor count = 21 }
+    export const result = new Counter().count
+  `,
+  )
+  const config = { root, logLevel: 'silent', environments: { ssr: { entry: 'src/main.ts' } } }
+  const server = await createServer(config)
+  t.after(() => server.close())
+  const { code } = await server.transformRequest('/src/main.ts')
+  assert.doesNotMatch(code, /@double|accessor count/)
+  const helpers = [...code.matchAll(/["'](\/@modules\/@oxc-project\/runtime\/helpers\/\w+)["']/g)]
+  assert.ok(helpers.length)
+  for (const [, url] of helpers) assert.ok((await server.transformRequest(url))?.code)
+  assert.equal((await server.ssrLoadModule('/src/main.ts')).result, 42)
+  const result = await build(config)
+  for (const output of Object.values(result.environments)) {
+    const entry = output.find((chunk) => chunk.isEntry)
+    assert.deepEqual(entry.imports, [])
+    assert.equal(
+      (await import(`data:text/javascript,${encodeURIComponent(entry.code)}`)).result,
+      42,
+    )
+  }
+  const preserved = await build({
+    root,
+    logLevel: 'silent',
+    build: { minify: false, rolldownOptions: { transform: { decorator: { lower: false } } } },
+  })
+  assert.match(preserved.output.find((chunk) => chunk.isEntry).code, /@double/)
+})
+
 test('ESM and CommonJS declarations export the current Rolldown code-splitting types', (t) => {
   const root = fixture(t)
   const repo = fileURLToPath(new URL('../', import.meta.url))
@@ -101,7 +181,7 @@ test('ESM and CommonJS declarations export the current Rolldown code-splitting t
 import { defineConfig } from '@nasti-toolchain/nasti'
 import type {
   CodeSplittingOptions, CodeSplittingGroup, CodeSplittingNameFunction,
-  ChunkingContext, InlineChunksOptions, NastiRolldownOptions,
+  ChunkingContext, InlineChunksOptions, NastiRolldownOptions, RenderedBundle,
 } from '@nasti-toolchain/nasti'
 
 const name: CodeSplittingNameFunction = (id, context: ChunkingContext) =>
@@ -115,6 +195,17 @@ const output: NastiRolldownOptions['output'] = { codeSplitting: options }
 defineConfig({ build: { rolldownOptions: { output } } })
 defineConfig({ build: { rolldownOptions: { output: { codeSplitting: true } } } })
 defineConfig({ build: { rolldownOptions: { output: { codeSplitting: false } } } })
+defineConfig({ plugins: [{
+  name: 'render',
+  renderBundle: { order: 'post', handler(options, chunks) {
+    const bundle: RenderedBundle = chunks
+    const chunk = Object.values(bundle)[0]
+    const name: string = this.environment.name
+    // @ts-expect-error rendered code is a string
+    const invalid: number = chunk.code
+    return new Map([[chunk.fileName, { code: chunk.code + '//' + options.format + name }]])
+  } },
+}] })
 // @ts-expect-error size thresholds must not be typed as any
 const invalid: CodeSplittingOptions = { minSize: 'large' }
 // @ts-expect-error name callbacks must return a chunk name or nullish value
@@ -126,7 +217,10 @@ const invalidName: CodeSplittingNameFunction = () => 42
   execFileSync(
     process.execPath,
     [
-      require.resolve('typescript/bin/tsc'),
+      path.resolve(
+        path.dirname(require.resolve('typescript/package.json')),
+        require('typescript/package.json').bin.tsc,
+      ),
       '--noEmit',
       '--strict',
       '--skipLibCheck',

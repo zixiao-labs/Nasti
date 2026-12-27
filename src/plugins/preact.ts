@@ -28,7 +28,7 @@ export function preactPlugin(config: ResolvedConfig): NastiPlugin {
           jsxImportSource: 'preact',
           reactRefresh: refresh,
           sourcemap: config.command === 'serve' || !!config.build.sourcemap,
-          target: config.build.target,
+          build: config.build,
         })
         const hasRegistration = /\$RefreshReg\$\(/.test(result.code)
         const hasSignature = /\$RefreshSig\$\(/.test(result.code)

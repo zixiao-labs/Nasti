@@ -10,6 +10,12 @@
 </main>
 
 <style>
-  main { font-family: sans-serif; padding: 2rem; }
-  button { color: #ff3e00; font-size: 1.25rem; }
+  main {
+    font-family: sans-serif;
+    padding: 2rem;
+  }
+  button {
+    color: #ff3e00;
+    font-size: 1.25rem;
+  }
 </style>

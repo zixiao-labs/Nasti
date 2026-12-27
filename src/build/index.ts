@@ -228,6 +228,7 @@ export function toRolldownPlugins(
     // closeBundle 在 bundle.close() 时触发 —— PWA manifest/SW 等终态产物依赖
     closeBundle: wrap(plugin, 'closeBundle'),
     renderChunk: wrap(plugin, 'renderChunk'),
+    renderBundle: wrap(plugin, 'renderBundle'),
     augmentChunkHash: wrap(plugin, 'augmentChunkHash'),
     generateBundle: wrap(plugin, 'generateBundle'),
     onLog: wrap(plugin, 'onLog'),
@@ -466,10 +467,10 @@ function createOxcTransformPlugin(config: ResolvedConfig, environment: NastiEnvi
   return {
     name: 'nasti:oxc-transform',
     transform(code: string, id: string) {
-      if (!shouldTransform(id)) return null
+      if (!shouldTransform(id, code)) return null
       const result = transformCode(id, code, {
         sourcemap: !!environment.options.build.sourcemap,
-        target: environment.options.build.target,
+        build: environment.options.build,
         // Framework plugins own JSX; Preact's post hook must see it intact.
         preserveJsx: config.framework === 'solid' || config.framework === 'preact',
         jsxRuntime: 'automatic',

@@ -1,6 +1,6 @@
 // OXC Transform 封装 - 高性能 TS/JSX/TSX 转译
-import { transformSync } from 'rolldown/utils'
-import type { ReactFileFilter, ResolvedReactOptions } from '../types.js'
+import { transformSync, type TransformOptions as OxcTransformOptions } from 'rolldown/utils'
+import type { ReactFileFilter, ResolvedConfig, ResolvedReactOptions } from '../types.js'
 
 export interface TransformOptions {
   jsx?: boolean
@@ -9,7 +9,9 @@ export interface TransformOptions {
   preserveJsx?: boolean
   typescript?: boolean
   sourcemap?: boolean
+  inputMap?: OxcTransformOptions['inputMap']
   reactRefresh?: boolean
+  build?: ResolvedConfig['build']
   target?: string | string[]
 }
 
@@ -24,6 +26,7 @@ export interface ReactTransformOptions {
   development: boolean
   reactRefresh?: boolean
   sourcemap?: boolean
+  build: ResolvedConfig['build']
   target?: string | string[]
   onWarning?: (message: string) => void
 }
@@ -34,9 +37,16 @@ const JSX_EXTENSIONS = /\.(jsx|tsx)$/
 const VUE_EXTENSION = /\.vue$/
 const SVELTE_EXTENSION = /\.svelte$/
 
-export function shouldTransform(id: string): boolean {
+// Only a prefilter: Oxc, not the regexp, decides what is a decorator.
+function mayHaveDecorators(code: string): boolean {
+  return (code.includes('@') || code.includes('accessor')) && /\bclass\b/.test(code)
+}
+
+export function shouldTransform(id: string, code: string): boolean {
   return (
-    TS_EXTENSIONS.test(id) || JSX_EXTENSIONS.test(id) || (JS_EXTENSIONS.test(id) && false) // JS 文件默认不转译，除非包含 JSX
+    TS_EXTENSIONS.test(id) ||
+    JSX_EXTENSIONS.test(id) ||
+    (JS_EXTENSIONS.test(id) && mayHaveDecorators(code))
   )
 }
 
@@ -54,8 +64,11 @@ export function transformCode(
 ): TransformOutput {
   const isTS = TS_EXTENSIONS.test(filename) || filename.endsWith('.tsx')
   const isJSX = JSX_EXTENSIONS.test(filename)
+  const transform = options.build?.rolldownOptions.transform
 
   const result = transformSync(filename, code, {
+    // A side-effect-only browser module still needs ESM imports for Oxc helpers.
+    sourceType: !/\.c[jt]s$/.test(filename) && mayHaveDecorators(code) ? 'module' : undefined,
     typescript: isTS ? {} : undefined,
     jsx: options.preserveJsx
       ? 'preserve'
@@ -67,7 +80,9 @@ export function transformCode(
           }
         : undefined,
     sourcemap: options.sourcemap ?? true,
-    target: options.target,
+    inputMap: options.inputMap,
+    target: options.target ?? transform?.target ?? options.build?.target,
+    decorator: transform?.decorator,
   })
 
   if (result.errors.length > 0) {
@@ -99,9 +114,10 @@ export async function transformReactCode(
     return null
   }
 
-  if (!options.react.compiler) {
-    if (!shouldTransform(filename)) return null
+  if (!shouldTransform(filename, code)) return null
+  if (!options.react.compiler || JS_EXTENSIONS.test(filename)) {
     return transformCode(filename, code, {
+      build: options.build,
       sourcemap: options.sourcemap,
       jsxRuntime: options.react.jsxRuntime,
       jsxImportSource: options.react.jsxImportSource,
@@ -110,7 +126,6 @@ export async function transformReactCode(
     })
   }
 
-  if (!shouldTransform(filename)) return null
   const compiler = await loadReactCompiler()
   const compilerOptions = options.react.compiler
   const shouldCompile =
@@ -137,6 +152,17 @@ export async function transformReactCode(
     throw new Error(diagnostics.join('\n\n') || `React Compiler transform failed for ${filename}`)
   }
   for (const diagnostic of diagnostics) options.onWarning?.(diagnostic)
+  // oxc-transform-react strips TS/JSX but has no target or decorator options.
+  // Preserve its mappings when lowering syntax left in the generated JS.
+  if (mayHaveDecorators(result.code)) {
+    return transformCode(cleanTransformId(filename), result.code, {
+      build: options.build,
+      target: options.target,
+      sourcemap: options.sourcemap,
+      inputMap: result.map ?? undefined,
+      preserveJsx: true,
+    })
+  }
   return {
     code: result.code,
     map: result.map ? JSON.stringify(result.map) : null,

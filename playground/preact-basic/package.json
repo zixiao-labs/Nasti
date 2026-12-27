@@ -8,13 +8,13 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "preact": "^10.29.8",
+    "preact": "^11.3.0",
     "preact-render-to-string": "^6.8.4"
   },
   "devDependencies": {
     "@nasti-toolchain/nasti": "workspace:*",
     "@prefresh/core": "^1.5.11",
     "@prefresh/utils": "^1.2.1",
-    "typescript": "^6.0.3"
+    "typescript": "^7.1.2"
   }
 }

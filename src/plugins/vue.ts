@@ -24,8 +24,9 @@ const VUE_QUERY_RE = /\.vue\?vue&type=(script|template|style)(&index=\d+)?(&lang
 const debug = createDebugger('nasti:vue')
 
 /** Vapor Mode 测试版免责声明：终端与浏览器控制台共用同一文案 */
-export const VAPOR_BETA_WARNING =
-  'Vapor is currently a beta feature in Vue and may contain bugs; the current beta version is v3.6.0-rc.19.'
+function vaporBetaWarning(sfc: VueCompilerSfc): string {
+  return `Vapor is currently a beta feature in Vue and may contain bugs; the current beta version is v${sfc.version}.`
+}
 
 interface VueCompilerSfc {
   parse: (source: string, options?: any) => any
@@ -442,7 +443,7 @@ export function vuePlugin(config: ResolvedConfig, environmentName = 'client'): N
         append(
           `\nif (!globalThis.__NASTI_VAPOR_BETA_WARNED__) {\n` +
             `  globalThis.__NASTI_VAPOR_BETA_WARNED__ = true\n` +
-            `  console.warn(${JSON.stringify(VAPOR_BETA_WARNING)})\n` +
+            `  console.warn(${JSON.stringify(vaporBetaWarning(sfc))})\n` +
             `}\n`,
         )
       }
@@ -475,7 +476,7 @@ export function vuePlugin(config: ResolvedConfig, environmentName = 'client'): N
       if (lang === 'ts') {
         const transpiled = transformCode(`${id}.ts`, output, {
           sourcemap: wantsSourceMap,
-          target: config.build.target,
+          build: config.build,
         })
         const transpiledMap = transpiled.map ? JSON.parse(transpiled.map) : undefined
         return {
@@ -561,7 +562,7 @@ function resolveVaporMode(
     return false
   }
 
-  config.logger.warnOnce(VAPOR_BETA_WARNING, { stream: 'stdout' })
+  config.logger.warnOnce(vaporBetaWarning(sfc), { stream: 'stdout' })
   return true
 }
 

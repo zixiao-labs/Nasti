@@ -9,12 +9,12 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "vgpu": "^0.6.0"
+    "vgpu": "^0.7.1"
   },
   "devDependencies": {
     "@nasti-toolchain/nasti": "workspace:*",
-    "@vgpu/wgsl": "^0.6.0",
+    "@vgpu/wgsl": "^0.7.1",
     "@webgpu/types": "^0.1.74",
-    "typescript": "^6.0.3"
+    "typescript": "^7.1.2"
   }
 }

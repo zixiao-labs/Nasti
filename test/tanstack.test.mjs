@@ -1197,7 +1197,7 @@ test(
     )
     await assert.rejects(
       resolveConfig(config(root, 'react'), 'build'),
-      /Expected @tanstack\/start-plugin-core@1\.173\.1/,
+      /Expected @tanstack\/start-plugin-core@1\.173\.3 or 1\.173\.1, received 0\.0\.0/,
     )
   },
 )

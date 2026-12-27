@@ -269,24 +269,24 @@ export class NastiModuleRunner {
         consumer: this.environment.consumer,
         development: true,
         sourcemap: false,
-        target: this.environment.options.build.target,
+        build: this.environment.options.build,
         onWarning: (message) => this.config.logger.warn(`[nasti:react] ${message}`),
       })
       if (result) {
         code = result.code
-      } else if (shouldTransform(cleanId)) {
+      } else if (shouldTransform(cleanId, code)) {
         const fallback = transformCode(cleanId, code, {
           sourcemap: false,
           jsxRuntime: this.config.react.jsxRuntime,
           jsxImportSource: this.config.react.jsxImportSource,
-          target: this.environment.options.build.target,
+          build: this.environment.options.build,
         })
         code = fallback.code
       }
-    } else if (shouldTransform(cleanId)) {
+    } else if (shouldTransform(cleanId, code)) {
       const result = transformCode(cleanId, code, {
         sourcemap: false,
-        target: this.environment.options.build.target,
+        build: this.environment.options.build,
         preserveJsx: this.config.framework === 'solid',
         jsxRuntime: 'automatic',
         jsxImportSource: 'vue',

@@ -461,7 +461,10 @@ const invalid: number = shader;
   execFileSync(
     process.execPath,
     [
-      require.resolve('typescript/bin/tsc'),
+      path.resolve(
+        path.dirname(require.resolve('typescript/package.json')),
+        require('typescript/package.json').bin.tsc,
+      ),
       '--noEmit',
       '--strict',
       '--skipLibCheck',
