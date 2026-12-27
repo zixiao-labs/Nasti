@@ -79,6 +79,11 @@ my-project/
 └── nasti.config.ts     # 配置文件（可选）
 ```
 
+项目根目录的 `public/` 无需配置。用 `/icons/logo.svg` 引用 `public/icons/logo.svg`，
+不要加 `/public/` 前缀。开发时直接提供原文件；构建时将目录内容原样复制到客户端输出目录
+（默认 `dist/`），保留子目录和文件名，不加哈希。入口 HTML 引用的公共脚本不会被打包，
+指向公共文件的根路径会按 `base` 改写。构建跳过符号链接及 `.env`、私钥等敏感文件。
+
 ## Configuration
 
 ```ts

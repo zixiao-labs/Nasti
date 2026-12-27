@@ -16,6 +16,7 @@ import { createRequire } from 'node:module'
 import pc from 'picocolors'
 import type { NastiConfig, ResolvedConfig } from '../types.js'
 import { resolveConfig } from '../config/index.js'
+import { assertPublicOutput } from '../core/public-dir.js'
 import { bundleElectronNode } from './electron-node.js'
 
 export interface ElectronBuildResult {
@@ -45,6 +46,7 @@ export async function buildElectron(inlineConfig: NastiConfig = {}): Promise<Ele
   console.log(pc.dim(`  target: electron (≥ ${config.electron.minVersion})`))
 
   const outDir = path.resolve(config.root, config.build.outDir)
+  assertPublicOutput(config.root, outDir)
   if (config.build.emptyOutDir && fs.existsSync(outDir)) {
     fs.rmSync(outDir, { recursive: true, force: true })
   }

@@ -659,7 +659,7 @@ export async function getServerFnById(id) {
       const relative = path.relative(config.root, routes)
       if (relative.startsWith('..') || path.isAbsolute(relative)) server.watcher.add(routes)
       server.watcher.on('add', added).on('change', updated).on('unlink', removed)
-      server.middlewares.use(serveDevStatic(config.root, true))
+      server.middlewares.use(config.base, serveDevStatic(config.root, true))
       // Do not expose raw server source through Nasti's generic source server.
       server.middlewares.use((req: IncomingMessage, res: ServerResponse, next: () => void) => {
         if (req.url === '/@nasti/client' || req.url === '/@react-refresh') return next()

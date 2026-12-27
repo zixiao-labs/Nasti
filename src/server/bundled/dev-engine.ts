@@ -47,7 +47,7 @@ import {
   toRolldownPlugins,
 } from '../../build/index.js'
 import { processHtml } from '../../plugins/html.js'
-import { readDevHtml } from '../static.js'
+import { isAppHtml, readDevHtml } from '../static.js'
 import { devFileAccessPlugin } from '../fs-allow.js'
 import { createPatchHandler } from './patch.js'
 import { transformReactCode } from '../../core/transformer.js'
@@ -270,7 +270,7 @@ export async function createBundledDevServer(opts: BundledDevOptions): Promise<B
       // DefaultDevRuntime 收到 Changed 后会重新加载。取最新产物后再检查 ETag，
       // 即使编辑时没有 WebSocket 连接，刷新页面也不能命中旧代码。
       const fileName = pathname.replace(/^\//, '')
-      const isHtml = pathname === '/' || pathname.endsWith('.html')
+      const isHtml = isAppHtml(root, url.pathname)
       if (isHtml || memoryFiles.get(fileName)) await engine.ensureLatestBuildOutput()
       const hit = memoryFiles.get(fileName)
       if (hit) {

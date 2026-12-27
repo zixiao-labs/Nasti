@@ -38,6 +38,7 @@ import {
 import { createDebugger } from '../core/debug.js'
 import { tracePluginHook } from '../core/devtools.js'
 import { getPluginApi, orderPlugins } from '../core/plugin-api.js'
+import { assertPublicOutput, copyPublicDir, isPublicFile } from '../core/public-dir.js'
 import { createSsrExternal } from '../core/ssr-external.js'
 import { getSsrConditions } from '../core/ssr-resolve.js'
 import { withRolldownLogger } from '../core/rolldown-logger.js'
@@ -358,12 +359,15 @@ function prepareBuildOutputDirectories(config: ResolvedConfig, buildableNames: s
 
   // 没有 Web client 时，app finalizer 仍写入 top-level outDir；必须清理旧聚合产物。
   if (!clientIsBuilt && config.build.emptyOutDir) {
-    directories.add(path.resolve(config.root, config.build.outDir))
+    const outDir = path.resolve(config.root, config.build.outDir)
+    assertPublicOutput(config.root, outDir)
+    directories.add(outDir)
   }
 
   for (const name of buildableNames) {
     const environment = config.environments[name]
     const outDir = path.resolve(config.root, environment.build.outDir)
+    if (!environment.driver) assertPublicOutput(config.root, outDir)
     if (!environment.build.emptyOutDir) {
       protectedPaths.add(outDir)
       continue
@@ -431,7 +435,7 @@ export function resolveClientEntries(config: ResolvedConfig, html: string | null
     const scriptMatches = html.matchAll(/<script[^>]+src=["']([^"']+)["'][^>]*>/gi)
     for (const match of scriptMatches) {
       const src = match[1]
-      if (src && !src.startsWith('http')) {
+      if (src && !src.startsWith('http') && !isPublicFile(config.root, src)) {
         const cleanSrc = src.split(/[?#]/, 1)[0]
         entryPoints.push(
           cleanSrc.startsWith('/')
@@ -644,6 +648,8 @@ async function buildClientEnvironment(
     }
 
     const allPlugins = clientEnv.plugins
+    // Start dev serves public/ directly. Do not duplicate it in each dev generation.
+    if (report === 'build') copyPublicDir(config.root, outDir)
 
     // 原生体积报告插件（守卫导入；不可用时走 JS 表格 fallback）
     const nativeReporter =

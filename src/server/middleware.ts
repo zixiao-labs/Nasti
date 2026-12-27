@@ -10,7 +10,7 @@ import { PluginContainer } from '../core/plugin-container.js'
 import { ModuleGraph } from '../core/module-graph.js'
 import { transformCode, transformReactCode, shouldTransform } from '../core/transformer.js'
 import { processHtml } from '../plugins/html.js'
-import { readDevHtml } from './static.js'
+import { isAppHtml, readDevHtml } from './static.js'
 import { loadEnv, buildEnvDefine, ssrDefineOverrides } from '../core/env.js'
 import { removeTimestampQuery } from '../core/url.js'
 import { isAssetFile } from '../plugins/assets.js'
@@ -324,7 +324,7 @@ export function transformMiddleware(ctx: TransformMiddlewareContext) {
     }
 
     // 处理 HTML 请求
-    if (url === '/' || url.endsWith('.html')) {
+    if (isAppHtml(ctx.config.root, url.split(/[?#]/, 1)[0])) {
       const html = await readDevHtml(ctx.config.root, ctx.config.environments.client?.html)
       if (html) {
         let processedHtml = html

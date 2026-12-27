@@ -806,7 +806,10 @@ test(
   `,
     )
     const settings = { ...config(root, 'react'), base: '/app/' }
+    fs.mkdirSync(path.join(root, 'public'))
+    fs.writeFileSync(path.join(root, 'public/robots.txt'), 'START_PUBLIC')
     const result = await build(settings)
+    assert.equal(fs.existsSync(path.join(root, 'dist/server/robots.txt')), false)
     const client = result.output
       .filter((item) => item.type === 'chunk')
       .map((item) => item.code)
@@ -816,6 +819,16 @@ test(
     t.after(() => preview.close())
     assert.match(await (await fetch(preview.url + '/app/')).text(), /SSR_OK/)
     assert.equal(await (await fetch(preview.url + '/app/api')).text(), 'API_OK')
+    assert.equal(await (await fetch(preview.url + '/app/robots.txt')).text(), 'START_PUBLIC')
+    const dev = await createServer({
+      ...config(root, 'react'),
+      base: '/app/',
+      server: { host: '127.0.0.1' },
+    })
+    t.after(() => dev.close())
+    await dev.listen(0)
+    const asset = await fetch(`http://127.0.0.1:${dev.config.server.port}/app/robots.txt`)
+    assert.equal(await asset.text(), 'START_PUBLIC')
     if (browsers) {
       // checkBrowser's relative navigation is produced by Router's own basepath.
       await checkBrowser(t, preview.url + '/app/')

@@ -2,6 +2,8 @@
 import path from 'node:path'
 import fs from 'node:fs'
 import type { NastiPlugin, ResolvedConfig, HtmlTagDescriptor } from '../types.js'
+import { joinPublicPath } from '../core/build-app-context.js'
+import { isPublicFile } from '../core/public-dir.js'
 
 /** 运行在用户脚本之前、安装 React Fast Refresh 全局钩子的 preamble。 */
 const REACT_REFRESH_HTML_PREAMBLE = `
@@ -42,6 +44,19 @@ export function htmlPlugin(config: ResolvedConfig): NastiPlugin {
         })
       }
 
+      if (config.command === 'build' && config.base !== '/') {
+        // Only rebase actual public files. App routes and source entry scripts
+        // are not public assets, and query strings/fragments must survive.
+        html = html.replace(/<(?:script|link|img|source|audio|video|iframe|a)\b[^>]*>/gi, (tag) =>
+          tag.replace(
+            /(\s(?:src|href|poster)\s*=\s*["'])(\/(?!\/)[^"']+)(["'])/gi,
+            (match, before, url, after) =>
+              isPublicFile(config.root, url)
+                ? before + joinPublicPath(config.base, url) + after
+                : match,
+          ),
+        )
+      }
       return { html, tags }
     },
   }

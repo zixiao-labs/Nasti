@@ -6,6 +6,9 @@
   `renderBundle` hook for cross-chunk edits before minification and hashing.
   Standard decorators and auto-accessors lower at the default ES2022 target;
   the dev server and SSR use the runtime helpers embedded in Rolldown.
+- Copy `public/` into the client output without hashing. Serve static HTML
+  pages directly in dev and keep public scripts out of the bundle entry list.
+  Public file URLs in the entry HTML respect `base` in production.
 - **Compatibility:** CJS, IIFE and UMD entries with both a default export and
   `export *` from an external now expose the default as `.default`. JSON
   imports with `with { type: 'json' }` expose only the default export.
