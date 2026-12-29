@@ -435,14 +435,13 @@ export function resolveClientEntries(config: ResolvedConfig, html: string | null
     const scriptMatches = html.matchAll(/<script[^>]+src=["']([^"']+)["'][^>]*>/gi)
     for (const match of scriptMatches) {
       const src = match[1]
-      if (src && !src.startsWith('http') && !isPublicFile(config.root, src)) {
-        const cleanSrc = src.split(/[?#]/, 1)[0]
-        entryPoints.push(
-          cleanSrc.startsWith('/')
-            ? path.resolve(config.root, cleanSrc.replace(/^\//, ''))
-            : path.resolve(htmlDir, cleanSrc),
-        )
-      }
+      if (!src || src.startsWith('http')) continue
+      const cleanSrc = src.split(/[?#]/, 1)[0]
+      const entry = cleanSrc.startsWith('/')
+        ? path.resolve(config.root, cleanSrc.slice(1))
+        : path.resolve(htmlDir, cleanSrc)
+      const publicUrl = path.relative(config.root, entry).split(path.sep).join('/')
+      if (!isPublicFile(config.root, publicUrl)) entryPoints.push(entry)
     }
   }
   if (entryPoints.length === 0) {

@@ -26,6 +26,7 @@ export interface ReactTransformOptions {
   development: boolean
   reactRefresh?: boolean
   sourcemap?: boolean
+  inputMap?: TransformOptions['inputMap']
   build: ResolvedConfig['build']
   target?: string | string[]
   onWarning?: (message: string) => void
@@ -48,6 +49,27 @@ export function shouldTransform(id: string, code: string): boolean {
     JSX_EXTENSIONS.test(id) ||
     (JS_EXTENSIONS.test(id) && mayHaveDecorators(code))
   )
+}
+
+/** Plugin maps may be serialized; Oxc requires a v3 map object. */
+export function pluginInputMap(map: unknown): TransformOptions['inputMap'] {
+  if (typeof map === 'string') {
+    try {
+      map = JSON.parse(map)
+    } catch {
+      return undefined
+    }
+  }
+  const value = map as TransformOptions['inputMap']
+  if (value?.version !== 3 || !Array.isArray(value.sources) || typeof value.mappings !== 'string') {
+    return undefined
+  }
+  return {
+    ...value,
+    names: value.names ?? [],
+    // The native binding accepts strings only, while plugins may omit individual sources.
+    sourcesContent: value.sourcesContent?.map((source) => source ?? ''),
+  }
 }
 
 /**
@@ -119,6 +141,7 @@ export async function transformReactCode(
     return transformCode(filename, code, {
       build: options.build,
       sourcemap: options.sourcemap,
+      inputMap: options.inputMap,
       jsxRuntime: options.react.jsxRuntime,
       jsxImportSource: options.react.jsxImportSource,
       reactRefresh: options.reactRefresh,

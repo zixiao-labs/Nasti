@@ -8,6 +8,11 @@ import type { DevServer, EnvironmentBuildOutput, NastiPlugin, ResolvedConfig } f
 import type { NastiEnvironment } from '../core/environment.js'
 import { importStartCompiler, resolveProjectImport } from '../core/project-import.js'
 import { setupPluginApi } from '../core/plugin-api.js'
+import {
+  START_PREVIEW_MANIFEST,
+  START_SERVER_DIR,
+  START_SERVER_ENTRY,
+} from '../core/start-output.js'
 import { detectFramework } from '../config/index.js'
 import { tanstackRouter, type TanStackRouterOptions } from './tanstack-router.js'
 import { dispatchFetch } from '../server/fetch-handler.js'
@@ -210,7 +215,7 @@ export function tanstackStart(options: TanStackStartOptions = {}): NastiPlugin {
             client: { ...config.environments.client, build: buildOptions },
             ssr: {
               ...config.environments.ssr,
-              build: { ...config.environments.ssr.build, outDir: path.join(dir, 'server') },
+              build: { ...config.environments.ssr.build, outDir: path.join(dir, START_SERVER_DIR) },
             },
           },
         }
@@ -219,7 +224,7 @@ export function tanstackStart(options: TanStackStartOptions = {}): NastiPlugin {
           const result = await buildResolvedConfig(buildConfig, 'dev')
           const entry = result.environmentResults?.ssr.entries?.server
           if (!entry) throw new Error('[nasti:start] Missing server build entry.')
-          const mod = await import(pathToFileURL(path.join(dir, 'server', entry)).href)
+          const mod = await import(pathToFileURL(path.join(dir, START_SERVER_DIR, entry)).href)
           if (typeof mod.default?.fetch !== 'function') {
             throw new Error('[nasti:start] Server entry must export default { fetch(request) }.')
           }
@@ -349,12 +354,12 @@ export function tanstackStart(options: TanStackStartOptions = {}): NastiPlugin {
             resolve: { ...input.environments?.ssr?.resolve, noExternal: true },
             build: {
               ...input.environments?.ssr?.build,
-              outDir: path.join(out, 'server'),
+              outDir: path.join(out, START_SERVER_DIR),
               rolldownOptions: {
                 ...input.environments?.ssr?.build?.rolldownOptions,
                 output: {
                   ...input.environments?.ssr?.build?.rolldownOptions?.output,
-                  entryFileNames: 'server.mjs',
+                  entryFileNames: START_SERVER_ENTRY,
                   chunkFileNames: 'chunks/[name]-[hash].mjs',
                 },
               },
@@ -628,6 +633,14 @@ export async function getServerFnById(id) {
       },
     },
     generateBundle(_output, bundle) {
+      if (this.environment.name === 'ssr') {
+        this.emitFile({
+          type: 'asset',
+          fileName: START_PREVIEW_MANIFEST,
+          source: quote({ version: 1, base: config.base }),
+        })
+        return
+      }
       if (this.environment.name !== 'client') return
       const artifacts = Object.values(bundle ?? {}) as EnvironmentBuildOutput[]
       const entry = artifacts.find((item) => item.type === 'chunk' && item.isEntry)
@@ -645,11 +658,6 @@ export async function getServerFnById(id) {
           },
         },
       }
-      this.emitFile({
-        type: 'asset',
-        fileName: 'nasti-start.json',
-        source: quote({ version: 1, base: config.base }),
-      })
     },
     configureServer(devServer) {
       server = devServer

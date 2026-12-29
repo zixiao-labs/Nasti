@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
-import { build, createServer } from '../dist/index.js'
+import { build, createServer, createTanStackStartPreview } from '../dist/index.js'
 
 function fixture(t) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'nasti-public-')))
@@ -48,6 +48,48 @@ for (const bundledDev of [false, true]) {
   })
 }
 
+test('nested HTML resolves scripts relative to the HTML before checking public files', async (t) => {
+  const { root, files, config } = fixture(t)
+  fs.mkdirSync(path.join(root, 'pages'))
+  fs.writeFileSync(path.join(root, 'pages/vendor.js'), 'console.log("page entry")')
+  fs.writeFileSync(path.join(files, 'shared.js'), 'window.shared = true')
+  fs.writeFileSync(
+    path.join(root, 'pages/app.html'),
+    '<script src="/vendor.js?v=1"></script><script src="../shared.js"></script>' +
+      '<script type="module" src="./vendor.js?v=2"></script>',
+  )
+  const { output } = await build({
+    ...config,
+    environments: { client: { html: 'pages/app.html' } },
+  })
+  const entries = output.filter((item) => item.isEntry)
+  assert.equal(entries.length, 1)
+  assert.match(entries[0].code, /page entry/)
+  const html = fs.readFileSync(path.join(root, 'dist/index.html'), 'utf8')
+  assert.ok(html.includes(`src="/${entries[0].fileName}"`))
+  assert.ok(html.includes('src="/vendor.js?v=1"'))
+})
+
+test('public files cannot select Start preview or provide its server entry', async (t) => {
+  const { root, files, config } = fixture(t)
+  for (const name of ['client', 'server']) {
+    fs.mkdirSync(path.join(files, name))
+    fs.writeFileSync(path.join(files, name, 'nasti-start.json'), '{"version":1,"base":"/"}')
+  }
+  fs.writeFileSync(path.join(files, 'server/server.mjs'), 'export default {}')
+  fs.writeFileSync(path.join(files, 'server/guide.txt'), 'static')
+  await build(config)
+  const outDir = path.join(root, 'dist')
+  assert.equal(fs.readFileSync(path.join(outDir, 'server/guide.txt'), 'utf8'), 'static')
+  assert.equal(fs.existsSync(path.join(outDir, 'client/nasti-start.json')), false)
+  assert.equal(fs.existsSync(path.join(outDir, 'server/nasti-start.json')), false)
+  assert.equal(fs.existsSync(path.join(outDir, 'server/server.mjs')), false)
+  await assert.rejects(createTanStackStartPreview(outDir), { code: 'ENOENT' })
+
+  fs.writeFileSync(path.join(outDir, 'server/nasti-start.json'), '{"version":1,"base":"/"}')
+  await assert.rejects(build({ ...config, build: { emptyOutDir: false } }), /reuse Start output/)
+})
+
 test('build copies public files into the client output without hashing or bundling', async (t) => {
   const { root, files, config } = fixture(t)
   const outDir = path.join(root, 'site')
@@ -78,6 +120,36 @@ test('build copies public files into the client output without hashing or bundli
   await build(options)
   assert.equal(fs.readFileSync(path.join(outDir, 'robots.txt'), 'utf8'), 'updated')
   assert.equal(fs.readFileSync(path.join(outDir, 'keep.txt'), 'utf8'), 'keep')
+})
+
+test('retained output removes only unchanged public copies, even after public/ is removed', async (t) => {
+  const { root, files, config } = fixture(t)
+  const options = { ...config, build: { emptyOutDir: false } }
+  const outDir = path.join(root, 'dist')
+  fs.writeFileSync(path.join(root, 'index.html'), '<script src="/main.js"></script>')
+  await build(options)
+  fs.unlinkSync(path.join(files, 'help.html'))
+  fs.writeFileSync(path.join(outDir, 'keep.txt'), 'keep')
+  await build(options)
+  assert.equal(fs.existsSync(path.join(outDir, 'help.html')), false)
+  fs.writeFileSync(path.join(outDir, 'robots.txt'), 'managed elsewhere')
+  fs.rmSync(files, { recursive: true })
+  await build(options)
+  assert.equal(fs.existsSync(path.join(outDir, 'icons/app icon.png')), false)
+  assert.equal(fs.readFileSync(path.join(outDir, 'robots.txt'), 'utf8'), 'managed elsewhere')
+  assert.equal(fs.readFileSync(path.join(outDir, 'keep.txt'), 'utf8'), 'keep')
+})
+
+test('public cleanup does not follow a replaced output directory', async (t) => {
+  const { root, files, config } = fixture(t)
+  const icons = path.join(root, 'dist/icons')
+  const outside = path.join(root, '../saved-icons')
+  await build(config)
+  fs.renameSync(icons, outside)
+  fs.symlinkSync(outside, icons, 'junction')
+  fs.rmSync(path.join(files, 'icons'), { recursive: true })
+  await build({ ...config, build: { emptyOutDir: false } })
+  assert.ok(fs.existsSync(path.join(outside, 'app icon.png')))
 })
 
 test('public copy skips sensitive files and links and refuses unsafe destinations', async (t) => {

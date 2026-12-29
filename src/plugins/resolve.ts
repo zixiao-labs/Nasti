@@ -13,6 +13,7 @@ export function resolvePlugin(
 ): NastiPlugin {
   const { alias, extensions } = config.resolve
   const require = createRequire(path.resolve(config.root, 'package.json'))
+  const helperBuilds = new Map<string, Promise<string>>()
 
   // 长 key 优先，避免 `@` 抢在 `@/utils` 之前
   const aliasEntries = Object.entries(alias).sort(([a], [b]) => b.length - a.length)
@@ -126,7 +127,16 @@ export function resolvePlugin(
       // LoadExtraOptions and must see the original JSON for its native loader.
       if (loadOptions) return null
       if (id.startsWith('\0') && isOxcHelper(id.slice(1))) {
-        return loadOxcHelper(id.slice(1))
+        // The embedded runtime is immutable. URL variants share even the first build.
+        let build = helperBuilds.get(id)
+        if (!build) {
+          build = loadOxcHelper(id.slice(1)).catch((error) => {
+            helperBuilds.delete(id)
+            throw error
+          })
+          helperBuilds.set(id, build)
+        }
+        return build
       }
       // 虚拟模块（Vite 约定的 `\0` 前缀）交给提供它的插件处理
       if (id.startsWith('\0') || id.includes('?')) return null

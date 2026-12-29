@@ -83,6 +83,9 @@ my-project/
 不要加 `/public/` 前缀。开发时直接提供原文件；构建时将目录内容原样复制到客户端输出目录
 （默认 `dist/`），保留子目录和文件名，不加哈希。入口 HTML 引用的公共脚本不会被打包，
 指向公共文件的根路径会按 `base` 改写。构建跳过符号链接及 `.env`、私钥等敏感文件。
+`nasti-start.json`、`server/server.mjs` 和 `.nasti-public.json` 为构建保留，不从 `public/` 复制。
+使用 `emptyOutDir: false` 时，请保留输出中的 `.nasti-public.json`，以便下次构建移除
+已从 `public/` 删除且未在输出中修改的副本。
 
 ## Configuration
 
@@ -466,8 +469,9 @@ Start 的当前验证基线为 React / Solid Start `1.170.3`，需要 Node `>=22
 自动提供 client / server / start 默认入口，不需要 `index.html`。
 
 `nasti build` 输出 `dist/client/` 和 `dist/server/server.mjs`；
-后者导出 `{ fetch(request) }`。`nasti preview` 自动识别该结构并提供 SSR，
-只对外服务 client 文件。开发浏览器使用经过 Start 编译隔离的原生客户端模块图：
+后者导出 `{ fetch(request) }`。`nasti preview` 根据服务端构建生成的
+`dist/server/nasti-start.json` 启用 SSR，只对外服务 client 文件。旧版 Start 产物请先重新构建。
+开发浏览器使用经过 Start 编译隔离的原生客户端模块图：
 兼容的 React / Solid 组件与手工 lazy route 更新走 Fast Refresh，保留组件状态；
 `createServerFn` 和服务端依赖变化会更新服务端 bundle / RPC 清单并刷新 loader 数据，
 不重载整个页面。路由增删、环境变量变化、不兼容的 HMR 边界或构建错误恢复仍可能

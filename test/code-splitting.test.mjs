@@ -6,6 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { SourceMapConsumer } from 'source-map-js'
 
 import { build, createServer, resolveConfig } from '../dist/index.js'
 
@@ -167,6 +168,66 @@ test('standard decorators and accessors use embedded helpers in dev and both bui
   })
   assert.match(preserved.output.find((chunk) => chunk.isEntry).code, /@double/)
 })
+
+test('unbundled helper requests share a build by virtual ID and retry failures', async (t) => {
+  const server = await createServer({ root: fixture(t), logLevel: 'silent' })
+  t.after(() => server.close())
+  const resolver = server.environments.client.plugins.find((p) => p.name === 'nasti:resolve')
+  const load = t.mock.method(resolver, 'load')
+  const url = '/@modules/@oxc-project/runtime/helpers/defineProperty'
+  await Promise.all([server.transformRequest(url), server.transformRequest(`${url}?one`)])
+  await server.transformRequest(`${url}?two`)
+  const builds = load.mock.calls.map((call) => call.result)
+  assert.equal(builds.length, 3)
+  assert.equal(new Set(builds).size, 1)
+
+  const missing = '\0@oxc-project/runtime/helpers/nastiMissing'
+  const failed = resolver.load(missing)
+  await assert.rejects(failed)
+  const retry = resolver.load(missing)
+  await assert.rejects(retry)
+  assert.notEqual(retry, failed)
+})
+
+for (const framework of ['vue', 'react']) {
+  test(`${framework} dev chains plugin source maps through the JavaScript decorator prefilter`, async (t) => {
+    const root = fixture(t)
+    const source = 'export const original = 42'
+    fs.writeFileSync(path.join(root, 'src/main.js'), source)
+    const server = await createServer({
+      root,
+      framework,
+      react: { compiler: framework === 'react' },
+      logLevel: 'silent',
+      plugins: [
+        {
+          name: 'fixture:map',
+          transform(code, id) {
+            if (!id.endsWith('main.js')) return
+            const map = {
+              version: 3,
+              sources: ['original.js'],
+              sourcesContent: [code],
+              names: [],
+              mappings: ';;AAAA',
+            }
+            return {
+              code: '/** @class */\n\nexport const generated = 42',
+              map: framework === 'react' ? JSON.stringify(map) : map,
+            }
+          },
+        },
+      ],
+    })
+    t.after(() => server.close())
+    const { code, map } = await server.transformRequest('/src/main.js')
+    const line = code.split('\n').findIndex((text) => text.includes('generated')) + 1
+    const position = new SourceMapConsumer(map).originalPositionFor({ line, column: 0 })
+    assert.equal(position.source, 'original.js')
+    assert.equal(position.line, 1)
+    assert.deepEqual(map.sourcesContent, [source])
+  })
+}
 
 test('ESM and CommonJS declarations export the current Rolldown code-splitting types', (t) => {
   const root = fixture(t)
