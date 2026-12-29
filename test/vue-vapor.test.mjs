@@ -58,6 +58,31 @@ function createCapturingLogger() {
   }
 }
 
+test('Vue and Vapor SFCs only receive a scope ID when a style is scoped', async (t) => {
+  const root = createFixture(t, 'nasti-vue-scope-')
+  const template = '<template><view class="box">hello</view></template>'
+  const globalStyle = '<style>.box { color: red }</style>'
+  const scopedStyle = '<style scoped>.box { padding: 2px }</style>'
+  fs.writeFileSync(path.join(root, 'src/Plain.vue'), template + globalStyle)
+  fs.writeFileSync(path.join(root, 'src/Mixed.vue'), template + globalStyle + scopedStyle)
+  fs.writeFileSync(path.join(root, 'src/Only.vue'), '<template vapor><div>hello</div></template>')
+
+  const server = await createServer({ root, framework: 'vue', logLevel: 'silent' })
+  t.after(() => server.close())
+
+  const plain = await server.transformRequest('/src/Plain.vue')
+  assert.doesNotMatch(plain.code, /__scopeId/)
+  assert.match(plain.code, /__hmrId/)
+  const only = await server.transformRequest('/src/Only.vue')
+  assert.doesNotMatch(only.code, /__scopeId|data-v-/)
+
+  const mixed = await server.transformRequest('/src/Mixed.vue')
+  const scopeId = mixed.code.match(/__scopeId\s*=\s*"(data-v-\w+)"/)?.[1]
+  assert.ok(scopeId)
+  const scoped = await server.transformRequest('/src/Mixed.vue?vue&type=style&index=1&lang.css')
+  assert.ok(scoped.code.includes(`.box[${scopeId}]`))
+})
+
 test('Vue Vapor Mode compiles script setup vapor SFCs and emits beta warnings', async (t) => {
   const root = createFixture(t, 'nasti-vue-vapor-')
   writeVueManifest(root, compilerVersion)

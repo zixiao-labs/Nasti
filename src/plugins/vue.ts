@@ -302,6 +302,7 @@ export function vuePlugin(config: ResolvedConfig, environmentName = 'client'): N
         })
       }
       const scopeId = hashId(id)
+      const hasScoped = descriptor.styles.some((style: { scoped?: boolean }) => style.scoped)
       const wantsSourceMap = !!config.build.sourcemap || transformedSfc.map != null
       const vapor = resolveVaporMode(descriptor, vueOptions, sfc, config)
       if (vapor && sfc.version) {
@@ -364,6 +365,7 @@ export function vuePlugin(config: ResolvedConfig, environmentName = 'client'): N
           source: transformedTemplate.code,
           filename: id,
           id: scopeId,
+          scoped: hasScoped,
           inMap: templateInputMap,
           vapor,
           compilerOptions: {
@@ -371,7 +373,6 @@ export function vuePlugin(config: ResolvedConfig, environmentName = 'client'): N
             // Vapor 在 bindingMetadata 缺失时需要空对象（与 Vite / compiler-sfc 一致）
             bindingMetadata:
               customCompilerOptions.bindingMetadata ?? scriptBindings ?? (vapor ? {} : undefined),
-            scopeId: `data-v-${scopeId}`,
           },
         })
         templateCode = compiled.code
@@ -448,8 +449,9 @@ export function vuePlugin(config: ResolvedConfig, environmentName = 'client'): N
         )
       }
 
-      // scoped 标记
-      append(`\n__sfc__.__scopeId = "data-v-${scopeId}"\n`)
+      if (hasScoped) {
+        append(`\n__sfc__.__scopeId = "data-v-${scopeId}"\n`)
+      }
 
       // HMR
       if (isDev) {
