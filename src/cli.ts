@@ -265,6 +265,8 @@ cli
         const { createTanStackStartPreview } = await import('./server/start-preview.js')
         app.use(await createTanStackStartPreview(outDir))
       } else {
+        const { assertPublicCopyComplete } = await import('./core/public-dir.js')
+        assertPublicCopyComplete(outDir)
         app.use(sirv(outDir, { single: true, etag: true, gzip: true, brotli: true }))
       }
 

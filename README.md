@@ -81,11 +81,16 @@ my-project/
 
 项目根目录的 `public/` 无需配置。用 `/icons/logo.svg` 引用 `public/icons/logo.svg`，
 不要加 `/public/` 前缀。开发时直接提供原文件；构建时将目录内容原样复制到客户端输出目录
-（默认 `dist/`），保留子目录和文件名，不加哈希。入口 HTML 引用的公共脚本不会被打包，
-指向公共文件的根路径会按 `base` 改写。构建跳过符号链接及 `.env`、私钥等敏感文件。
-`nasti-start.json`、`server/server.mjs` 和 `.nasti-public.json` 为构建保留，不从 `public/` 复制。
-使用 `emptyOutDir: false` 时，请保留输出中的 `.nasti-public.json`，以便下次构建移除
-已从 `public/` 删除且未在输出中修改的副本。
+（默认 `dist/`），保留子目录和文件名，不加哈希。入口 HTML 中的相对脚本路径按原 HTML
+所在目录解析。公共脚本不打包，输出到 `index.html` 时按 `base` 改写；指向公共文件的
+根路径（包括 `img` 和 `source` 的 `srcset` 候选项）也按 `base` 改写。
+构建跳过符号链接、`.env`、私钥及保留名称 `nasti-start.json`、`server/server.mjs`、
+`.nasti-public.json` 和 `.nasti-public.tmp`。输出目录与 `public/` 不能相互包含。
+
+使用 `emptyOutDir: false` 时，请保留 `.nasti-public.json`。复制报错后可修复原因并重试；
+下次构建会移除已从 `public/` 删除且未在输出中修改的副本，包括上次报错前已复制的文件。
+如果进程被强制终止或清单写入失败，输出中可能残留 `.nasti-public.tmp`。此时不能继续
+复用或预览该目录；请在空目录重新构建，不要只删除标记。只部署成功构建的产物。
 
 ## Configuration
 
@@ -470,7 +475,10 @@ Start 的当前验证基线为 React / Solid Start `1.170.3`，需要 Node `>=22
 
 `nasti build` 输出 `dist/client/` 和 `dist/server/server.mjs`；
 后者导出 `{ fetch(request) }`。`nasti preview` 根据服务端构建生成的
-`dist/server/nasti-start.json` 启用 SSR，只对外服务 client 文件。旧版 Start 产物请先重新构建。
+`dist/server/nasti-start.json` 启用 SSR，只对外服务 client 文件。`dist/client/nasti-start.json`
+仅用于阻止旧版 Preview 将整个 `dist/` 当作静态站点，不授权加载服务端代码。请保留两个文件，
+用同一版本构建和预览。升级或回滚时，请用目标版本在空目录重新构建，或同时恢复对应版本的
+完整产物；不要混用不同版本的 CLI 和产物，也不要直接静态托管 `dist/` 或 `dist/server/`。
 开发浏览器使用经过 Start 编译隔离的原生客户端模块图：
 兼容的 React / Solid 组件与手工 lazy route 更新走 Fast Refresh，保留组件状态；
 `createServerFn` 和服务端依赖变化会更新服务端 bundle / RPC 清单并刷新 loader 数据，

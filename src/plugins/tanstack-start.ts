@@ -642,6 +642,15 @@ export async function getServerFnById(id) {
         return
       }
       if (this.environment.name !== 'client') return
+      // Older CLIs serve all of dist/ if this path is missing. Make them reject
+      // the new layout before importing anything; only server/ carries a v1 manifest.
+      if (config.command === 'build') {
+        this.emitFile({
+          type: 'asset',
+          fileName: START_PREVIEW_MANIFEST,
+          source: quote({ version: 2 }),
+        })
+      }
       const artifacts = Object.values(bundle ?? {}) as EnvironmentBuildOutput[]
       const entry = artifacts.find((item) => item.type === 'chunk' && item.isEntry)
       if (!entry) throw new Error('[nasti:start] Missing hydration entry.')

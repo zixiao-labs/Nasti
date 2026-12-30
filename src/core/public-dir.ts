@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { isSensitiveDevPath, isUnderRoot } from '../server/fs-allow.js'
+import { isSensitiveDevPath } from '../server/fs-allow.js'
 import {
   isStartOutput,
   START_PREVIEW_MANIFEST,
@@ -9,6 +9,7 @@ import {
 } from './start-output.js'
 
 const PUBLIC_MANIFEST = '.nasti-public.json'
+const PUBLIC_STAGING = '.nasti-public.tmp'
 
 /** Build bookkeeping and Preview's executable inputs never belong to public/. */
 function isReserved(name: string): boolean {
@@ -16,6 +17,7 @@ function isReserved(name: string): boolean {
   const file = parts.at(-1)
   return (
     file === PUBLIC_MANIFEST ||
+    parts.includes(PUBLIC_STAGING) ||
     file === START_PREVIEW_MANIFEST ||
     (parts.at(-2) === START_SERVER_DIR && file === START_SERVER_ENTRY)
   )
@@ -47,19 +49,29 @@ export function isPublicFile(root: string, url: string): boolean {
   }
 }
 
+/** Inclusive containment for output cleanup. `..cache` is a child, not `..`. */
+export function containsPath(parent: string, child: string): boolean {
+  const relative = path.relative(parent, child)
+  return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)
+}
+
+// Resolve aliases even when the last few output directories don't exist yet.
+function realOutputPath(dir: string): string {
+  const parent = path.dirname(dir)
+  if (parent === dir || fs.existsSync(dir)) return fs.realpathSync.native(dir)
+  return path.join(realOutputPath(parent), path.basename(dir))
+}
+
 /** Check before emptyOutDir can remove the source, not just before copying. */
 export function assertPublicOutput(root: string, outDir: string): void {
   const dir = path.join(root, 'public')
-  if (!fs.lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) return
-  // An absolute outDir may use a different spelling of the same root (e.g.
-  // /var vs /private/var), or pass through a symlink to the source.
-  const source = fs.realpathSync.native(dir)
-  const output = fs.existsSync(outDir) ? fs.realpathSync.native(outDir) : outDir
+  const source = realOutputPath(dir)
+  const output = realOutputPath(outDir)
   if (
-    source === output ||
-    isUnderRoot(source, output) ||
-    isUnderRoot(output, source) ||
-    isUnderRoot(outDir, dir)
+    containsPath(dir, outDir) ||
+    containsPath(outDir, dir) ||
+    containsPath(source, output) ||
+    containsPath(output, source)
   ) {
     throw new Error(`[nasti] build.outDir must not overlap public/: ${outDir}`)
   }
@@ -71,61 +83,101 @@ function copyStamp(stat: fs.BigIntStats): string {
   return `${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`
 }
 
+/** A killed process or failed manifest commit leaves an untrusted partial output. */
+export function assertPublicCopyComplete(outDir: string): void {
+  if (fs.lstatSync(path.join(outDir, PUBLIC_STAGING), { throwIfNoEntry: false })) {
+    throw new Error(
+      `[nasti] Unfinished public copy. Rebuild in a clean output directory: ${outDir}`,
+    )
+  }
+}
+
+function copyTree(
+  source: string,
+  outDir: string,
+  staging: string,
+  files: Map<string, string>,
+  prefix = '',
+): void {
+  for (const entry of fs.readdirSync(source, { withFileTypes: true })) {
+    if (!entry.isDirectory() && !entry.isFile()) continue
+    const name = prefix + entry.name
+    if (isSensitiveDevPath(name) || isReserved(name)) continue
+    const file = path.join(source, entry.name)
+    const target = path.join(outDir, entry.name)
+    if (fs.lstatSync(target, { throwIfNoEntry: false })?.isSymbolicLink()) {
+      throw new Error(`[nasti] public/ output cannot traverse a symlink: ${target}`)
+    }
+    if (entry.isDirectory()) {
+      fs.mkdirSync(target, { recursive: true })
+      copyTree(file, target, staging, files, `${name}/`)
+    } else {
+      // Never truncate a retained file (or a hard link) on a failed copy.
+      const pending = path.join(staging, 'asset')
+      fs.copyFileSync(file, pending, fs.constants.COPYFILE_EXCL)
+      fs.renameSync(pending, target)
+      files.set(name, copyStamp(fs.lstatSync(target, { bigint: true })))
+    }
+  }
+}
+
 /** Copy before writing generated output so entries and manifests take precedence. */
 export function copyPublicDir(root: string, outDir: string): void {
   const source = path.join(root, 'public')
   const manifest = path.join(outDir, PUBLIC_MANIFEST)
+  const staging = path.join(outDir, PUBLIC_STAGING)
   // Mixing a retained Start build with a static output would leave its server
   // active and allow public files to replace modules imported by that server.
-  if (
-    isStartOutput(outDir) ||
-    (path.basename(outDir).toLowerCase() === START_SERVER_DIR &&
-      fs.existsSync(path.join(outDir, START_PREVIEW_MANIFEST)))
-  ) {
+  if (isStartOutput(outDir)) {
     throw new Error(`[nasti] Cannot reuse Start output for a client build: ${outDir}`)
+  }
+
+  assertPublicCopyComplete(outDir)
+  const hasSource = fs.lstatSync(source, { throwIfNoEntry: false })?.isDirectory()
+  const prior = fs.lstatSync(manifest, { throwIfNoEntry: false })
+  if (!hasSource && !prior) return
+  if (fs.lstatSync(outDir).isSymbolicLink() || prior?.isSymbolicLink()) {
+    throw new Error(`[nasti] public/ output cannot traverse a symlink: ${outDir}`)
   }
 
   // A retained directory may contain unrelated files. Only retire our own
   // unchanged copies, including when the entire public/ directory disappeared.
-  const hasManifest = !!regularFile(outDir, PUBLIC_MANIFEST)
-  if (hasManifest) {
+  const files = new Map<string, string>()
+  if (prior) {
+    if (!prior.isFile()) throw new Error(`[nasti] Invalid public file manifest: ${manifest}`)
     const previous = JSON.parse(fs.readFileSync(manifest, 'utf8'))
-    if (previous?.version !== 1 || !previous.files) {
+    if (
+      previous?.version !== 1 ||
+      !previous.files ||
+      typeof previous.files !== 'object' ||
+      Array.isArray(previous.files)
+    ) {
       throw new Error(`[nasti] Invalid public file manifest: ${manifest}`)
     }
     for (const [name, stamp] of Object.entries(previous.files)) {
-      if (isReserved(name) || regularFile(source, name)) continue
+      if (isReserved(name)) continue
       const stat = regularFile(outDir, name)
-      if (stat && copyStamp(stat) === stamp) fs.unlinkSync(path.join(outDir, name))
+      if (!stat || copyStamp(stat) !== stamp) continue
+      if (regularFile(source, name)) files.set(name, stamp)
+      else fs.unlinkSync(path.join(outDir, name))
     }
   }
 
-  const copied: string[] = []
-  if (fs.lstatSync(source, { throwIfNoEntry: false })?.isDirectory()) {
-    fs.cpSync(source, outDir, {
-      recursive: true,
-      filter(file, target) {
-        const stat = fs.lstatSync(file)
-        if (!stat.isDirectory() && !stat.isFile()) return false
-        const name = path.relative(source, file).split(path.sep).join('/')
-        if (isSensitiveDevPath(name) || isReserved(name)) return false
-        // emptyOutDir:false may leave links pointing outside the output directory.
-        if (fs.lstatSync(target, { throwIfNoEntry: false })?.isSymbolicLink()) {
-          throw new Error(`[nasti] public/ output cannot traverse a symlink: ${target}`)
-        }
-        if (stat.isFile()) copied.push(name)
-        return true
-      },
-    })
-  }
-  if (hasManifest) fs.unlinkSync(manifest)
-  if (copied.length) {
-    const files = Object.fromEntries(
-      copied.map((name) => [
-        name,
-        copyStamp(fs.lstatSync(path.join(outDir, name), { bigint: true })),
-      ]),
-    )
-    fs.writeFileSync(manifest, JSON.stringify({ version: 1, files }), { flag: 'wx' })
+  // A normal copy error still commits the completed files and untouched earlier
+  // copies. A killed process or failed manifest write leaves staging as a guard.
+  fs.mkdirSync(staging)
+  try {
+    if (hasSource) copyTree(source, outDir, staging, files)
+  } finally {
+    if (files.size) {
+      const pending = path.join(staging, 'manifest')
+      fs.writeFileSync(pending, JSON.stringify({ version: 1, files: Object.fromEntries(files) }), {
+        flag: 'wx',
+      })
+      fs.renameSync(pending, manifest)
+    } else if (prior) {
+      fs.unlinkSync(manifest)
+    }
+    fs.rmSync(staging, { recursive: true, force: true })
   }
 }

@@ -189,11 +189,16 @@ test('unbundled helper requests share a build by virtual ID and retry failures',
   assert.notEqual(retry, failed)
 })
 
-for (const framework of ['vue', 'react']) {
-  test(`${framework} dev chains plugin source maps through the JavaScript decorator prefilter`, async (t) => {
+for (const [framework, file] of [
+  ['vue', 'main.js'],
+  ['react', 'main.js'],
+  ['react', 'main.ts'],
+  ['react', 'main.tsx'],
+]) {
+  test(`${framework} dev chains plugin source maps through Oxc for ${file}`, async (t) => {
     const root = fixture(t)
     const source = 'export const original = 42'
-    fs.writeFileSync(path.join(root, 'src/main.js'), source)
+    fs.writeFileSync(path.join(root, 'src', file), source)
     const server = await createServer({
       root,
       framework,
@@ -203,7 +208,7 @@ for (const framework of ['vue', 'react']) {
         {
           name: 'fixture:map',
           transform(code, id) {
-            if (!id.endsWith('main.js')) return
+            if (!id.endsWith(file)) return
             const map = {
               version: 3,
               sources: ['original.js'],
@@ -212,7 +217,8 @@ for (const framework of ['vue', 'react']) {
               mappings: ';;AAAA',
             }
             return {
-              code: '/** @class */\n\nexport const generated = 42',
+              code:
+                (file.endsWith('.tsx') ? '' : '/** @class */') + '\n\nexport const generated = 42',
               map: framework === 'react' ? JSON.stringify(map) : map,
             }
           },
@@ -220,7 +226,7 @@ for (const framework of ['vue', 'react']) {
       ],
     })
     t.after(() => server.close())
-    const { code, map } = await server.transformRequest('/src/main.js')
+    const { code, map } = await server.transformRequest(`/src/${file}`)
     const line = code.split('\n').findIndex((text) => text.includes('generated')) + 1
     const position = new SourceMapConsumer(map).originalPositionFor({ line, column: 0 })
     assert.equal(position.source, 'original.js')

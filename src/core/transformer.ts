@@ -1,5 +1,6 @@
 // OXC Transform 封装 - 高性能 TS/JSX/TSX 转译
 import { transformSync, type TransformOptions as OxcTransformOptions } from 'rolldown/utils'
+import { SourceMapConsumer, SourceMapGenerator } from 'source-map-js'
 import type { ReactFileFilter, ResolvedConfig, ResolvedReactOptions } from '../types.js'
 
 export interface TransformOptions {
@@ -177,19 +178,31 @@ export async function transformReactCode(
   for (const diagnostic of diagnostics) options.onWarning?.(diagnostic)
   // oxc-transform-react strips TS/JSX but has no target or decorator options.
   // Preserve its mappings when lowering syntax left in the generated JS.
-  if (mayHaveDecorators(result.code)) {
-    return transformCode(cleanTransformId(filename), result.code, {
-      build: options.build,
-      target: options.target,
-      sourcemap: options.sourcemap,
-      inputMap: result.map ?? undefined,
-      preserveJsx: true,
-    })
+  const output = mayHaveDecorators(result.code)
+    ? transformCode(cleanTransformId(filename), result.code, {
+        build: options.build,
+        target: options.target,
+        sourcemap: options.sourcemap,
+        inputMap: result.map ?? undefined,
+        preserveJsx: true,
+      })
+    : { code: result.code, map: result.map ? JSON.stringify(result.map) : null }
+
+  // Unlike transformSync, React Compiler has no inputMap option.
+  if (output.map && options.inputMap) {
+    try {
+      const compiled = new SourceMapConsumer(output.map)
+      if (compiled.sources.length === 1) {
+        const generator = SourceMapGenerator.fromSourceMap(compiled)
+        const input = new SourceMapConsumer(JSON.stringify(options.inputMap))
+        generator.applySourceMap(input, compiled.sources[0])
+        output.map = generator.toString()
+      }
+    } catch (error) {
+      options.onWarning?.(`Could not chain the plugin source map for ${filename}: ${error}`)
+    }
   }
-  return {
-    code: result.code,
-    map: result.map ? JSON.stringify(result.map) : null,
-  }
+  return output
 }
 
 export function matchesReactFilter(

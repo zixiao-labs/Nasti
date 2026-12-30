@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
+import { fileURLToPath } from 'node:url'
 
 import { build, createServer, createTanStackStartPreview } from '../dist/index.js'
 
@@ -24,6 +26,17 @@ function fixture(t) {
      <script src="/vendor.js?v=2"></script><script type="module" src="/main.js"></script></body></html>`,
   )
   return { root, files, config: { root, framework: 'vue', logLevel: 'silent' } }
+}
+
+function assertPreviewRejected(root, message, outDir = 'dist') {
+  const cli = fileURLToPath(new URL('../bin/nasti.js', import.meta.url))
+  const args = [cli, 'preview', root, '--outDir', outDir, '--port', '0']
+  const result = spawnSync(process.execPath, args, {
+    encoding: 'utf8',
+    timeout: 5000,
+  })
+  assert.equal(result.status, 1, result.error?.message)
+  assert.match(result.stderr, message)
 }
 
 for (const bundledDev of [false, true]) {
@@ -68,6 +81,55 @@ test('nested HTML resolves scripts relative to the HTML before checking public f
   const html = fs.readFileSync(path.join(root, 'dist/index.html'), 'utf8')
   assert.ok(html.includes(`src="/${entries[0].fileName}"`))
   assert.ok(html.includes('src="/vendor.js?v=1"'))
+  assert.ok(html.includes('src="/shared.js"'))
+})
+
+test('nested public scripts follow the emitted index.html and keep their URL suffix', async (t) => {
+  const { root, files, config } = fixture(t)
+  fs.mkdirSync(path.join(root, 'pages'))
+  fs.mkdirSync(path.join(files, 'pages'))
+  fs.writeFileSync(path.join(root, 'pages/widget.js'), 'throw new Error("not an entry")')
+  fs.writeFileSync(path.join(files, 'pages/widget.js'), 'window.widget = true')
+  fs.writeFileSync(
+    path.join(root, 'pages/app.html'),
+    '<script src="./widget.js?v=3#part"></script><script src="/main.js"></script>',
+  )
+  const { output } = await build({
+    ...config,
+    base: '/app/',
+    environments: { client: { html: 'pages/app.html' } },
+  })
+  assert.equal(output.filter((item) => item.isEntry).length, 1)
+  const html = fs.readFileSync(path.join(root, 'dist/index.html'), 'utf8')
+  assert.ok(html.includes('src="/app/pages/widget.js?v=3#part"'))
+  assert.equal(
+    fs.readFileSync(path.join(root, 'dist/pages/widget.js'), 'utf8'),
+    'window.widget = true',
+  )
+})
+
+test('img and source srcsets rebase only public URLs, not descriptors or inline data', async (t) => {
+  const { root, files, config } = fixture(t)
+  fs.writeFileSync(path.join(files, 'logo.png'), 'logo')
+  fs.writeFileSync(
+    path.join(root, 'index.html'),
+    `<picture><source srcset='/logo.png?v=1,2#small 480w,
+       //cdn.test/logo.png 960w, /missing.png 1200w'>
+     <img src="/logo.png" srcset="data:image/png;base64,/logo.png 1x, /logo.png 2x, /icons/app%20icon.png 3x">
+     <img srcset="/logo.png, /logo.png 2x"></picture><script src="/main.js"></script>`,
+  )
+  await build({ ...config, base: '/app/' })
+  const html = fs.readFileSync(path.join(root, 'dist/index.html'), 'utf8')
+  assert.ok(
+    html.includes(`srcset='/app/logo.png?v=1,2#small 480w,
+       //cdn.test/logo.png 960w, /missing.png 1200w'`),
+  )
+  assert.ok(
+    html.includes(
+      'src="/app/logo.png" srcset="data:image/png;base64,/logo.png 1x, /app/logo.png 2x, /app/icons/app%20icon.png 3x"',
+    ),
+  )
+  assert.ok(html.includes('srcset="/app/logo.png, /app/logo.png 2x"'))
 })
 
 test('public files cannot select Start preview or provide its server entry', async (t) => {
@@ -88,6 +150,20 @@ test('public files cannot select Start preview or provide its server entry', asy
 
   fs.writeFileSync(path.join(outDir, 'server/nasti-start.json'), '{"version":1,"base":"/"}')
   await assert.rejects(build({ ...config, build: { emptyOutDir: false } }), /reuse Start output/)
+  assertPreviewRejected(root, /Use the Start output root/, 'dist/server')
+})
+
+test('preview refuses legacy Start output even if only the client marker and a server map remain', async (t) => {
+  const { root, config } = fixture(t)
+  fs.mkdirSync(path.join(root, 'dist/client'), { recursive: true })
+  fs.mkdirSync(path.join(root, 'dist/server'))
+  fs.writeFileSync(path.join(root, 'dist/client/nasti-start.json'), '{"version":1,"base":"/"}')
+  fs.writeFileSync(path.join(root, 'dist/server/server.mjs.map'), 'server source')
+  assertPreviewRejected(root, /Rebuild.*Start output/)
+  await assert.rejects(build({ ...config, build: { emptyOutDir: false } }), /Rebuild.*Start output/)
+  fs.unlinkSync(path.join(root, 'dist/client/nasti-start.json'))
+  fs.writeFileSync(path.join(root, 'dist/server/server.mjs'), 'throw new Error("must not run")')
+  assertPreviewRejected(root, /Rebuild.*Start output/)
 })
 
 test('build copies public files into the client output without hashing or bundling', async (t) => {
@@ -150,6 +226,74 @@ test('public cleanup does not follow a replaced output directory', async (t) => 
   fs.rmSync(path.join(files, 'icons'), { recursive: true })
   await build({ ...config, build: { emptyOutDir: false } })
   assert.ok(fs.existsSync(path.join(outside, 'app icon.png')))
+})
+
+test('a failed retained copy tracks completed files and keeps earlier ownership', async (t) => {
+  const { root, files, config } = fixture(t)
+  const options = { ...config, build: { emptyOutDir: false } }
+  const outDir = path.join(root, 'dist')
+  fs.writeFileSync(path.join(root, 'index.html'), '<script src="/main.js"></script>')
+  await build(options)
+  fs.writeFileSync(path.join(files, 'new.txt'), 'new')
+  const copy = fs.copyFileSync
+  const copied = []
+  let unrelated
+  const failure = t.mock.method(fs, 'copyFileSync', (source, target, ...args) => {
+    if (copied.length === 2) {
+      unrelated = path.relative(files, source)
+      fs.writeFileSync(path.join(outDir, unrelated), 'managed elsewhere')
+      throw new Error('copy interrupted')
+    }
+    copy(source, target, ...args)
+    copied.push(path.relative(files, source))
+  })
+  await assert.rejects(build(options), /copy interrupted/)
+  failure.mock.restore()
+  for (const name of copied) assert.ok(fs.existsSync(path.join(outDir, name)))
+  fs.writeFileSync(path.join(outDir, 'keep.txt'), 'keep')
+  fs.rmSync(files, { recursive: true })
+  await build(options)
+  for (const name of ['help.html', 'icons/app icon.png', 'robots.txt', 'vendor.js', 'new.txt']) {
+    if (name === unrelated) continue
+    assert.equal(fs.existsSync(path.join(outDir, name)), false, name)
+  }
+  assert.equal(fs.readFileSync(path.join(outDir, unrelated), 'utf8'), 'managed elsewhere')
+  assert.equal(fs.readFileSync(path.join(outDir, 'keep.txt'), 'utf8'), 'keep')
+})
+
+test('a failed manifest commit blocks retained builds and preview until a clean rebuild', async (t) => {
+  const { root, config } = fixture(t)
+  const options = { ...config, build: { emptyOutDir: false } }
+  await build(options)
+  const manifest = path.join(root, 'dist/.nasti-public.json')
+  const previous = fs.readFileSync(manifest, 'utf8')
+  const rename = fs.renameSync
+  const failure = t.mock.method(fs, 'renameSync', (from, to) => {
+    if (to === manifest) throw new Error('manifest commit failed')
+    rename(from, to)
+  })
+  await assert.rejects(build(options), /manifest commit failed/)
+  failure.mock.restore()
+  assert.equal(fs.readFileSync(manifest, 'utf8'), previous)
+  await assert.rejects(build(options), /Unfinished public copy/)
+  assertPreviewRejected(root, /Unfinished public copy/)
+  await build(config)
+  assert.equal(fs.existsSync(path.join(root, 'dist/.nasti-public.tmp')), false)
+})
+
+test('output overlap is checked by path segment before cleaning any files', async (t) => {
+  const { root, files, config } = fixture(t)
+  const cache = path.join(files, '..cache')
+  fs.mkdirSync(cache)
+  fs.writeFileSync(path.join(cache, 'keep.txt'), 'keep')
+  fs.symlinkSync(files, path.join(root, 'alias'), 'junction')
+  for (const outDir of ['public/..cache', 'alias/..cache', 'alias/not-created']) {
+    await assert.rejects(build({ ...config, build: { outDir } }), /overlap public/)
+    assert.equal(fs.readFileSync(path.join(cache, 'keep.txt'), 'utf8'), 'keep')
+  }
+  assert.equal(fs.existsSync(path.join(files, 'not-created')), false)
+  await build({ ...config, build: { outDir: 'public-out' } })
+  assert.equal(fs.readFileSync(path.join(root, 'public-out/..cache/keep.txt'), 'utf8'), 'keep')
 })
 
 test('public copy skips sensitive files and links and refuses unsafe destinations', async (t) => {

@@ -24,7 +24,7 @@ import { resolveMinifyOption } from '../core/minify.js'
 import { resolvePluginList } from '../plugins/builtins.js'
 import { NastiEnvironment } from '../core/environment.js'
 import { createCssEngine, getCssMetadata, type CssEngine } from '../core/css-engine.js'
-import { htmlPlugin, readHtmlFile, processHtml } from '../plugins/html.js'
+import { htmlPlugin, readHtmlFile, processHtml, resolveHtmlScript } from '../plugins/html.js'
 import { reactPlugin } from '../plugins/react.js'
 import { transformCode, shouldTransform } from '../core/transformer.js'
 import { loadEnv, buildEnvDefine, ssrDefineOverrides } from '../core/env.js'
@@ -38,7 +38,7 @@ import {
 import { createDebugger } from '../core/debug.js'
 import { tracePluginHook } from '../core/devtools.js'
 import { getPluginApi, orderPlugins } from '../core/plugin-api.js'
-import { assertPublicOutput, copyPublicDir, isPublicFile } from '../core/public-dir.js'
+import { assertPublicOutput, containsPath, copyPublicDir } from '../core/public-dir.js'
 import { createSsrExternal } from '../core/ssr-external.js'
 import { getSsrConditions } from '../core/ssr-resolve.js'
 import { withRolldownLogger } from '../core/rolldown-logger.js'
@@ -375,11 +375,6 @@ function prepareBuildOutputDirectories(config: ResolvedConfig, buildableNames: s
     if (!environment.driver) directories.add(outDir)
   }
 
-  const containsPath = (parent: string, child: string) => {
-    const relative = path.relative(parent, child)
-    return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative))
-  }
-
   // 父目录清理一次即可覆盖其子环境目录，防止后构建环境删除前一环境产物。
   const roots = [...directories]
     // 显式 emptyOutDir:false 的环境目录及其内容必须避开祖先目录清理。
@@ -429,19 +424,11 @@ export function resolveClientEntries(config: ResolvedConfig, html: string | null
   if (configuredEntries.length > 0) return configuredEntries
 
   const entryPoints: string[] = []
-  const htmlFile = config.environments.client?.html
-  const htmlDir = htmlFile ? path.dirname(htmlFile) : config.root
   if (html) {
-    const scriptMatches = html.matchAll(/<script[^>]+src=["']([^"']+)["'][^>]*>/gi)
+    const scriptMatches = html.matchAll(/<script\b[^>]*?\ssrc\s*=\s*["']([^"']+)["']/gi)
     for (const match of scriptMatches) {
-      const src = match[1]
-      if (!src || src.startsWith('http')) continue
-      const cleanSrc = src.split(/[?#]/, 1)[0]
-      const entry = cleanSrc.startsWith('/')
-        ? path.resolve(config.root, cleanSrc.slice(1))
-        : path.resolve(htmlDir, cleanSrc)
-      const publicUrl = path.relative(config.root, entry).split(path.sep).join('/')
-      if (!isPublicFile(config.root, publicUrl)) entryPoints.push(entry)
+      const script = resolveHtmlScript(config, match[1])
+      if (script && !script.publicUrl) entryPoints.push(script.entry)
     }
   }
   if (entryPoints.length === 0) {
@@ -856,7 +843,7 @@ export function replaceEntryScript(
   let processed = html
   for (const candidate of candidates) {
     processed = processed.replace(
-      new RegExp(`(src=["'])${escapeRegExp(candidate)}([?#][^"']*)?(["'])`, 'g'),
+      new RegExp(`(src\\s*=\\s*["'])${escapeRegExp(candidate)}([?#][^"']*)?(["'])`, 'g'),
       `$1${urlPrefix}${fileName}$3`,
     )
   }

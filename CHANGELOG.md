@@ -9,6 +9,10 @@
 - Copy `public/` into the client output without hashing. Serve static HTML
   pages directly in dev and keep public scripts out of the bundle entry list.
   Public file URLs in the entry HTML respect `base` in production.
+- **Start preview:** Only the server build's manifest enables SSR. Keep both
+  `nasti-start.json` files; the client marker prevents older Preview versions
+  from serving the server bundle as static content. On upgrade or rollback,
+  rebuild into a clean directory with the same version used for preview.
 - **Compatibility:** CJS, IIFE and UMD entries with both a default export and
   `export *` from an external now expose the default as `.default`. JSON
   imports with `with { type: 'json' }` expose only the default export.

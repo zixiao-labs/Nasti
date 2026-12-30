@@ -87,6 +87,11 @@ for (const [framework, useRedact] of [
       const settings = config(root, framework, useRedact)
       settings.build = { ...settings.build, sourcemap: true }
       const result = await build(settings)
+      // 3.3.x selects static mode on a missing client marker and only accepts v1.
+      const readMarker = (dir) =>
+        JSON.parse(fs.readFileSync(path.join(root, 'dist', dir, 'nasti-start.json'), 'utf8'))
+      assert.deepEqual(readMarker('client'), { version: 2 })
+      assert.deepEqual(readMarker('server'), { version: 1, base: '/' })
       const client = result.output
         .filter((item) => item.type === 'chunk')
         .map((item) => item.code)

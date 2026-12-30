@@ -14,6 +14,58 @@ window.$RefreshSig$ = () => (type) => type;
 window.__vite_plugin_react_preamble_installed__ = true;
 `.trim()
 
+/** Resolve scripts against the input HTML, even though the build emits index.html at the root. */
+export function resolveHtmlScript(config: ResolvedConfig, src: string) {
+  if (/^(?:[a-z][\w+.-]*:|\/\/)/i.test(src)) return
+  const pathname = src.split(/[?#]/, 1)[0]
+  if (!pathname) return
+  const htmlFile = config.environments.client?.html
+  const entry = pathname.startsWith('/')
+    ? path.resolve(config.root, pathname.slice(1))
+    : path.resolve(htmlFile ? path.dirname(htmlFile) : config.root, pathname)
+  const relative = path.relative(config.root, entry).split(path.sep).join('/')
+  const publicUrl = isPublicFile(config.root, relative)
+    ? relative + src.slice(pathname.length)
+    : null
+  return { entry, publicUrl }
+}
+
+function rebasePublicAssets(html: string, config: ResolvedConfig): string {
+  function rebase(url: string) {
+    return url.startsWith('/') && !url.startsWith('//') && isPublicFile(config.root, url)
+      ? joinPublicPath(config.base, url)
+      : url
+  }
+
+  return html.replace(/<(script|link|img|source|audio|video|iframe|a)\b[^>]*>/gi, (tag, name) => {
+    const element = name.toLowerCase()
+    if (config.base === '/' && element !== 'script') return tag
+    return tag.replace(
+      /(\s(src|href|poster|srcset)\s*=\s*)(["'])(.*?)\3/gis,
+      (match, prefix, attr, quote, value) => {
+        const attribute = attr.toLowerCase()
+        let url: string
+        if (element === 'script' && attribute === 'src') {
+          const script = resolveHtmlScript(config, value)
+          if (!script?.publicUrl) return match
+          url = joinPublicPath(config.base, script.publicUrl)
+        } else if (attribute === 'srcset') {
+          if (element !== 'img' && element !== 'source') return match
+          // URLs run to whitespace. Only trailing commas delimit candidates;
+          // commas inside data URLs and query strings belong to the URL.
+          url = value.replace(/[^,\s]\S*/g, (token: string) => {
+            const candidate = token.replace(/,+$/, '')
+            return rebase(candidate) + token.slice(candidate.length)
+          })
+        } else {
+          url = rebase(value)
+        }
+        return prefix + quote + url + quote
+      },
+    )
+  })
+}
+
 export function htmlPlugin(config: ResolvedConfig): NastiPlugin {
   return {
     name: 'nasti:html',
@@ -44,19 +96,7 @@ export function htmlPlugin(config: ResolvedConfig): NastiPlugin {
         })
       }
 
-      if (config.command === 'build' && config.base !== '/') {
-        // Only rebase actual public files. App routes and source entry scripts
-        // are not public assets, and query strings/fragments must survive.
-        html = html.replace(/<(?:script|link|img|source|audio|video|iframe|a)\b[^>]*>/gi, (tag) =>
-          tag.replace(
-            /(\s(?:src|href|poster)\s*=\s*["'])(\/(?!\/)[^"']+)(["'])/gi,
-            (match, before, url, after) =>
-              isPublicFile(config.root, url)
-                ? before + joinPublicPath(config.base, url) + after
-                : match,
-          ),
-        )
-      }
+      if (config.command === 'build') html = rebasePublicAssets(html, config)
       return { html, tags }
     },
   }

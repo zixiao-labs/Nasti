@@ -203,10 +203,10 @@ test('output cleanup preserves environments with emptyOutDir disabled', async (t
   fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ private: true }))
   fs.mkdirSync(path.join(root, 'src'))
   fs.writeFileSync(path.join(root, 'src/entry.js'), 'export const ready = true;\n')
-  fs.mkdirSync(path.join(root, 'dist/protected'), { recursive: true })
+  fs.mkdirSync(path.join(root, 'dist/..protected'), { recursive: true })
   fs.mkdirSync(path.join(root, 'dist/eligible'), { recursive: true })
   fs.writeFileSync(path.join(root, 'dist/root-stale.txt'), 'must remain')
-  fs.writeFileSync(path.join(root, 'dist/protected/keep.txt'), 'must remain')
+  fs.writeFileSync(path.join(root, 'dist/..protected/keep.txt'), 'must remain')
   fs.writeFileSync(path.join(root, 'dist/eligible/stale.txt'), 'must be removed')
 
   await build({
@@ -223,7 +223,7 @@ test('output cleanup preserves environments with emptyOutDir disabled', async (t
       protected: {
         consumer: 'client',
         entry: 'src/entry.js',
-        build: { outDir: 'dist/protected', emptyOutDir: false },
+        build: { outDir: 'dist/..protected', emptyOutDir: false },
       },
       eligible: {
         consumer: 'client',
@@ -234,7 +234,7 @@ test('output cleanup preserves environments with emptyOutDir disabled', async (t
   })
 
   assert.equal(fs.existsSync(path.join(root, 'dist/root-stale.txt')), true)
-  assert.equal(fs.existsSync(path.join(root, 'dist/protected/keep.txt')), true)
+  assert.equal(fs.existsSync(path.join(root, 'dist/..protected/keep.txt')), true)
   assert.equal(fs.existsSync(path.join(root, 'dist/eligible/stale.txt')), false)
 })
 

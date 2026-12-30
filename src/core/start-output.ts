@@ -12,13 +12,22 @@ export function startManifestPath(outDir: string): string {
 
 export function isStartOutput(outDir: string): boolean {
   if (fs.existsSync(startManifestPath(outDir))) return true
-  // An older client marker cannot authorize an import. Don't serve an old
-  // server bundle as static content either.
+  // Neither a legacy marker nor a leftover entry authorizes an import. A
+  // partial build can still contain server chunks and maps, so never fall
+  // through to serving the whole output directory as a static site.
   if (
-    fs.existsSync(path.join(outDir, 'client', START_PREVIEW_MANIFEST)) &&
+    fs.existsSync(path.join(outDir, 'client', START_PREVIEW_MANIFEST)) ||
     fs.existsSync(path.join(outDir, START_SERVER_DIR, START_SERVER_ENTRY))
   ) {
-    throw new Error('[nasti:start] Rebuild this legacy Start output before previewing it.')
+    throw new Error(
+      '[nasti:start] Rebuild this legacy or incomplete Start output before previewing it.',
+    )
+  }
+  if (
+    path.basename(outDir).toLowerCase() === START_SERVER_DIR &&
+    fs.existsSync(path.join(outDir, START_PREVIEW_MANIFEST))
+  ) {
+    throw new Error('[nasti:start] Use the Start output root, not its server directory.')
   }
   return false
 }
