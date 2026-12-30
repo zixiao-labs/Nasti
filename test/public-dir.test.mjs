@@ -84,6 +84,30 @@ test('nested HTML resolves scripts relative to the HTML before checking public f
   assert.ok(html.includes('src="/shared.js"'))
 })
 
+test('entry discovery and replacement use the actual script src, not quoted text', async (t) => {
+  const { root, config } = fixture(t)
+  const attrs = `data-note=' src="/missing.js" >' data-src="/main.js"`
+  fs.writeFileSync(path.join(root, 'index.html'), `<script ${attrs} SrC = "/main.js?v=1"></script>`)
+  const { output } = await build({ ...config, base: '/app/' })
+  const entry = output.find((item) => item.isEntry)
+  const html = fs.readFileSync(path.join(root, 'dist/index.html'), 'utf8')
+  assert.ok(html.includes(`<script ${attrs} SrC = "/app/${entry.fileName}">`))
+})
+
+test('all script src attributes match case-insensitively but their paths do not', async (t) => {
+  const { root, config } = fixture(t)
+  fs.writeFileSync(
+    path.join(root, 'index.html'),
+    `<script SRC='/main.js'></script><script sRc="./main.js#app"></script><script src="/MAIN.js"></script>`,
+  )
+  const { output } = await build({ ...config, environments: { client: { entry: 'main.js' } } })
+  const entry = output.find((item) => item.isEntry)
+  const html = fs.readFileSync(path.join(root, 'dist/index.html'), 'utf8')
+  assert.ok(html.includes(`SRC='/${entry.fileName}'`))
+  assert.ok(html.includes(`sRc="/${entry.fileName}"`))
+  assert.ok(html.includes('src="/MAIN.js"'))
+})
+
 test('nested public scripts follow the emitted index.html and keep their URL suffix', async (t) => {
   const { root, files, config } = fixture(t)
   fs.mkdirSync(path.join(root, 'pages'))
@@ -116,6 +140,7 @@ test('img and source srcsets rebase only public URLs, not descriptors or inline 
     `<picture><source srcset='/logo.png?v=1,2#small 480w,
        //cdn.test/logo.png 960w, /missing.png 1200w'>
      <img src="/logo.png" srcset="data:image/png;base64,/logo.png 1x, /logo.png 2x, /icons/app%20icon.png 3x">
+     <source srcset=/logo.png><img alt="Example: srcset=/logo.png" srcset = /logo.png>
      <img srcset="/logo.png, /logo.png 2x"></picture><script src="/main.js"></script>`,
   )
   await build({ ...config, base: '/app/' })
@@ -129,6 +154,8 @@ test('img and source srcsets rebase only public URLs, not descriptors or inline 
       'src="/app/logo.png" srcset="data:image/png;base64,/logo.png 1x, /app/logo.png 2x, /app/icons/app%20icon.png 3x"',
     ),
   )
+  assert.ok(html.includes('<source srcset=/app/logo.png>'))
+  assert.ok(html.includes('<img alt="Example: srcset=/logo.png" srcset = /app/logo.png>'))
   assert.ok(html.includes('srcset="/app/logo.png, /app/logo.png 2x"'))
 })
 
@@ -226,6 +253,23 @@ test('public cleanup does not follow a replaced output directory', async (t) => 
   fs.rmSync(path.join(files, 'icons'), { recursive: true })
   await build({ ...config, build: { emptyOutDir: false } })
   assert.ok(fs.existsSync(path.join(outside, 'app icon.png')))
+})
+
+test('public copy rejects a directory swapped for a link after enumeration', async (t) => {
+  const { root, files, config } = fixture(t)
+  const icons = path.join(files, 'icons')
+  const outside = path.join(root, '../saved-icons')
+  const readdir = fs.readdirSync
+  t.mock.method(fs, 'readdirSync', (dir, options) => {
+    const entries = readdir(dir, options)
+    if (dir === files && options?.withFileTypes) {
+      fs.renameSync(icons, outside)
+      fs.symlinkSync(outside, icons, 'junction')
+    }
+    return entries
+  })
+  await assert.rejects(build(config), /public\/ source changed/)
+  assert.equal(fs.existsSync(path.join(root, 'dist/icons/app icon.png')), false)
 })
 
 test('a failed retained copy tracks completed files and keeps earlier ownership', async (t) => {

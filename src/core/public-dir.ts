@@ -100,7 +100,8 @@ function copyTree(
   prefix = '',
 ): void {
   for (const entry of fs.readdirSync(source, { withFileTypes: true })) {
-    if (!entry.isDirectory() && !entry.isFile()) continue
+    const isDirectory = entry.isDirectory()
+    if (!isDirectory && !entry.isFile()) continue
     const name = prefix + entry.name
     if (isSensitiveDevPath(name) || isReserved(name)) continue
     const file = path.join(source, entry.name)
@@ -108,7 +109,12 @@ function copyTree(
     if (fs.lstatSync(target, { throwIfNoEntry: false })?.isSymbolicLink()) {
       throw new Error(`[nasti] public/ output cannot traverse a symlink: ${target}`)
     }
-    if (entry.isDirectory()) {
+    // Narrow the race between enumeration and use without following a replacement link.
+    const current = fs.lstatSync(file)
+    if (isDirectory ? !current.isDirectory() : !current.isFile()) {
+      throw new Error(`[nasti] public/ source changed during copy: ${file}`)
+    }
+    if (isDirectory) {
       fs.mkdirSync(target, { recursive: true })
       copyTree(file, target, staging, files, `${name}/`)
     } else {

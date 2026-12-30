@@ -14,8 +14,29 @@ window.$RefreshSig$ = () => (type) => type;
 window.__vite_plugin_react_preamble_installed__ = true;
 `.trim()
 
+// Consume quoted attributes as a unit: neither ` src=` nor `>` inside one ends the scan.
+const SCRIPT_SRC_RE = /(<script(?=\s)(?:[^>"']|"[^"]*"|'[^']*')*?\ssrc\s*=\s*)(["'])(.*?)\2/gis
+const ASSET_TAG_RE =
+  /<(link|img|source|audio|video|iframe|a)(?=[\s/>])(?:[^>"']|"[^"]*"|'[^']*')*>/gi
+
+export function resolveHtmlEntries(config: ResolvedConfig, html: string): string[] {
+  const entries: string[] = []
+  for (const [, , , src] of html.matchAll(SCRIPT_SRC_RE)) {
+    const script = resolveHtmlScript(config, src)
+    if (script && !script.publicUrl) entries.push(script.entry)
+  }
+  return entries
+}
+
+export function replaceScriptSources(html: string, replace: (src: string) => string | undefined) {
+  return html.replace(SCRIPT_SRC_RE, (match, prefix, quote, src) => {
+    const url = replace(src)
+    return url === undefined ? match : prefix + quote + url + quote
+  })
+}
+
 /** Resolve scripts against the input HTML, even though the build emits index.html at the root. */
-export function resolveHtmlScript(config: ResolvedConfig, src: string) {
+function resolveHtmlScript(config: ResolvedConfig, src: string) {
   if (/^(?:[a-z][\w+.-]*:|\/\/)/i.test(src)) return
   const pathname = src.split(/[?#]/, 1)[0]
   if (!pathname) return
@@ -37,19 +58,22 @@ function rebasePublicAssets(html: string, config: ResolvedConfig): string {
       : url
   }
 
-  return html.replace(/<(script|link|img|source|audio|video|iframe|a)\b[^>]*>/gi, (tag, name) => {
+  html = replaceScriptSources(html, (src) => {
+    const script = resolveHtmlScript(config, src)
+    if (script?.publicUrl) return joinPublicPath(config.base, script.publicUrl)
+  })
+  if (config.base === '/') return html
+
+  return html.replace(ASSET_TAG_RE, (tag, name) => {
     const element = name.toLowerCase()
-    if (config.base === '/' && element !== 'script') return tag
+    // Match other attributes too, so text like ` srcset=/logo.png` in alt stays literal.
     return tag.replace(
-      /(\s(src|href|poster|srcset)\s*=\s*)(["'])(.*?)\3/gis,
-      (match, prefix, attr, quote, value) => {
+      /(\s([^\s"'<>/=]+)\s*=\s*)(?:(["'])(.*?)\3|([^\s"'<>`]+))/gs,
+      (match, prefix, attr, quote = '', quoted, bare) => {
         const attribute = attr.toLowerCase()
+        const value = quoted ?? bare
         let url: string
-        if (element === 'script' && attribute === 'src') {
-          const script = resolveHtmlScript(config, value)
-          if (!script?.publicUrl) return match
-          url = joinPublicPath(config.base, script.publicUrl)
-        } else if (attribute === 'srcset') {
+        if (attribute === 'srcset') {
           if (element !== 'img' && element !== 'source') return match
           // URLs run to whitespace. Only trailing commas delimit candidates;
           // commas inside data URLs and query strings belong to the URL.
@@ -57,8 +81,10 @@ function rebasePublicAssets(html: string, config: ResolvedConfig): string {
             const candidate = token.replace(/,+$/, '')
             return rebase(candidate) + token.slice(candidate.length)
           })
-        } else {
+        } else if (quote && ['src', 'href', 'poster'].includes(attribute)) {
           url = rebase(value)
+        } else {
+          return match
         }
         return prefix + quote + url + quote
       },

@@ -24,7 +24,13 @@ import { resolveMinifyOption } from '../core/minify.js'
 import { resolvePluginList } from '../plugins/builtins.js'
 import { NastiEnvironment } from '../core/environment.js'
 import { createCssEngine, getCssMetadata, type CssEngine } from '../core/css-engine.js'
-import { htmlPlugin, readHtmlFile, processHtml, resolveHtmlScript } from '../plugins/html.js'
+import {
+  htmlPlugin,
+  readHtmlFile,
+  processHtml,
+  replaceScriptSources,
+  resolveHtmlEntries,
+} from '../plugins/html.js'
 import { reactPlugin } from '../plugins/react.js'
 import { transformCode, shouldTransform } from '../core/transformer.js'
 import { loadEnv, buildEnvDefine, ssrDefineOverrides } from '../core/env.js'
@@ -423,14 +429,7 @@ export function resolveClientEntries(config: ResolvedConfig, html: string | null
   const configuredEntries = config.environments.client?.entry ?? []
   if (configuredEntries.length > 0) return configuredEntries
 
-  const entryPoints: string[] = []
-  if (html) {
-    const scriptMatches = html.matchAll(/<script\b[^>]*?\ssrc\s*=\s*["']([^"']+)["']/gi)
-    for (const match of scriptMatches) {
-      const script = resolveHtmlScript(config, match[1])
-      if (script && !script.publicUrl) entryPoints.push(script.entry)
-    }
-  }
+  const entryPoints = html ? resolveHtmlEntries(config, html) : []
   if (entryPoints.length === 0) {
     const fallbackEntries = [
       'src/main.ts',
@@ -821,10 +820,6 @@ function injectCssLinks(html: string, cssEngine: CssEngine, config: ResolvedConf
   return cssLinkTags.length > 0 ? processHtml(html, cssLinkTags) : html
 }
 
-function escapeRegExp(string: string): string {
-  return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
-
 export function replaceEntryScript(
   html: string,
   facadeModuleId: string,
@@ -840,12 +835,7 @@ export function replaceEntryScript(
     .split(path.sep)
     .join('/')
   const candidates = new Set([rootRelative, `/${rootRelative}`, htmlRelative, `./${htmlRelative}`])
-  let processed = html
-  for (const candidate of candidates) {
-    processed = processed.replace(
-      new RegExp(`(src\\s*=\\s*["'])${escapeRegExp(candidate)}([?#][^"']*)?(["'])`, 'g'),
-      `$1${urlPrefix}${fileName}$3`,
-    )
-  }
-  return processed
+  return replaceScriptSources(html, (src) => {
+    if (candidates.has(src.split(/[?#]/, 1)[0])) return urlPrefix + fileName
+  })
 }

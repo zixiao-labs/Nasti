@@ -10,8 +10,9 @@
   pages directly in dev and keep public scripts out of the bundle entry list.
   Public file URLs in the entry HTML respect `base` in production.
 - **Start preview:** Only the server build's manifest enables SSR. Keep both
-  `nasti-start.json` files; the client marker prevents older Preview versions
-  from serving the server bundle as static content. On upgrade or rollback,
+  `nasti-start.json` files. The client marker cannot prevent all older Preview
+  versions from serving server files: Nasti 2.7.0 Preview ignores it and serves
+  the entire output directory as static content. On upgrade or rollback,
   rebuild into a clean directory with the same version used for preview.
 - **Compatibility:** CJS, IIFE and UMD entries with both a default export and
   `export *` from an external now expose the default as `.default`. JSON
