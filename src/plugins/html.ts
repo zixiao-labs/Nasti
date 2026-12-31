@@ -1,6 +1,7 @@
 // HTML 入口处理插件 - index.html 处理与脚本注入
 import path from 'node:path'
 import fs from 'node:fs'
+import { parse } from 'parse5'
 import type { NastiPlugin, ResolvedConfig, HtmlTagDescriptor } from '../types.js'
 import { joinPublicPath } from '../core/build-app-context.js'
 import { isPublicFile } from '../core/public-dir.js'
@@ -14,25 +15,52 @@ window.$RefreshSig$ = () => (type) => type;
 window.__vite_plugin_react_preamble_installed__ = true;
 `.trim()
 
-// Consume quoted attributes as a unit: neither ` src=` nor `>` inside one ends the scan.
-const SCRIPT_SRC_RE = /(<script(?=\s)(?:[^>"']|"[^"]*"|'[^']*')*?\ssrc\s*=\s*)(["'])(.*?)\2/gis
-const ASSET_TAG_RE =
-  /<(link|img|source|audio|video|iframe|a)(?=[\s/>])(?:[^>"']|"[^"]*"|'[^']*')*>/gi
+const URL_ATTRIBUTES = new Map([
+  ['script', ['src']],
+  ['link', ['href']],
+  ['a', ['href']],
+  ['img', ['src', 'srcset']],
+  ['source', ['src', 'srcset']],
+  ['audio', ['src']],
+  ['video', ['src', 'poster']],
+  ['iframe', ['src']],
+])
+
+/** Let the HTML parser identify tags, but edit only the original value spans.
+ * Serializing the tree would also change whitespace, entities and quoting. */
+function htmlUrls(html: string) {
+  const urls: { tag: string; attr: string; value: string; start: number; end: number }[] = []
+  const nodes = parse(html, { sourceCodeLocationInfo: true }).childNodes.slice()
+  while (nodes.length) {
+    const node = nodes.pop()!
+    if (!('tagName' in node)) continue
+    const children = 'content' in node ? node.content.childNodes : node.childNodes
+    for (const child of children) nodes.push(child)
+
+    const tag = node.tagName
+    for (const attr of URL_ATTRIBUTES.get(tag) ?? []) {
+      const location = node.sourceCodeLocation?.attrs?.[attr]
+      if (!location) continue
+      const { startOffset, endOffset } = location
+      const prefix = /^[^=]+=\s*(["']?)/.exec(html.slice(startOffset, endOffset))
+      if (!prefix) continue
+      const start = startOffset + prefix[0].length
+      const end = endOffset - prefix[1].length
+      urls.push({ tag, attr, value: html.slice(start, end), start, end })
+    }
+  }
+  // HTML tree order can differ from source order (e.g. inside a table).
+  return urls.sort((a, b) => a.start - b.start)
+}
 
 export function resolveHtmlEntries(config: ResolvedConfig, html: string): string[] {
   const entries: string[] = []
-  for (const [, , , src] of html.matchAll(SCRIPT_SRC_RE)) {
-    const script = resolveHtmlScript(config, src)
+  for (const { tag, value } of htmlUrls(html)) {
+    if (tag !== 'script') continue
+    const script = resolveHtmlScript(config, value)
     if (script && !script.publicUrl) entries.push(script.entry)
   }
   return entries
-}
-
-export function replaceScriptSources(html: string, replace: (src: string) => string | undefined) {
-  return html.replace(SCRIPT_SRC_RE, (match, prefix, quote, src) => {
-    const url = replace(src)
-    return url === undefined ? match : prefix + quote + url + quote
-  })
 }
 
 /** Resolve scripts against the input HTML, even though the build emits index.html at the root. */
@@ -51,45 +79,49 @@ function resolveHtmlScript(config: ResolvedConfig, src: string) {
   return { entry, publicUrl }
 }
 
-function rebasePublicAssets(html: string, config: ResolvedConfig): string {
+/** Resolve each original URL exactly once: a rebased public URL can itself
+ * look like an entry, and a generated chunk URL must never be rewritten. */
+export function rewriteHtmlUrls(
+  html: string,
+  config: ResolvedConfig,
+  entryFileNames: ReadonlyMap<string, string>,
+): string {
+  const build = config.command === 'build'
   function rebase(url: string) {
     return url.startsWith('/') && !url.startsWith('//') && isPublicFile(config.root, url)
       ? joinPublicPath(config.base, url)
       : url
   }
 
-  html = replaceScriptSources(html, (src) => {
-    const script = resolveHtmlScript(config, src)
-    if (script?.publicUrl) return joinPublicPath(config.base, script.publicUrl)
-  })
-  if (config.base === '/') return html
-
-  return html.replace(ASSET_TAG_RE, (tag, name) => {
-    const element = name.toLowerCase()
-    // Match other attributes too, so text like ` srcset=/logo.png` in alt stays literal.
-    return tag.replace(
-      /(\s([^\s"'<>/=]+)\s*=\s*)(?:(["'])(.*?)\3|([^\s"'<>`]+))/gs,
-      (match, prefix, attr, quote = '', quoted, bare) => {
-        const attribute = attr.toLowerCase()
-        const value = quoted ?? bare
-        let url: string
-        if (attribute === 'srcset') {
-          if (element !== 'img' && element !== 'source') return match
-          // URLs run to whitespace. Only trailing commas delimit candidates;
-          // commas inside data URLs and query strings belong to the URL.
-          url = value.replace(/[^,\s]\S*/g, (token: string) => {
-            const candidate = token.replace(/,+$/, '')
-            return rebase(candidate) + token.slice(candidate.length)
-          })
-        } else if (quote && ['src', 'href', 'poster'].includes(attribute)) {
-          url = rebase(value)
-        } else {
-          return match
-        }
-        return prefix + quote + url + quote
-      },
-    )
-  })
+  let output = ''
+  let cursor = 0
+  for (const { tag, attr, value, start, end } of htmlUrls(html)) {
+    let url = value
+    if (tag === 'script') {
+      const script = resolveHtmlScript(config, value)
+      if (!script) continue
+      if (script.publicUrl) {
+        if (build) url = joinPublicPath(config.base, script.publicUrl)
+      } else {
+        const fileName = entryFileNames.get(script.entry)
+        if (fileName) url = (build ? config.base : '/') + fileName
+      }
+    } else if (build && config.base !== '/') {
+      // Only trailing commas delimit srcset candidates; commas inside a
+      // data URL or query string are part of the URL.
+      url =
+        attr === 'srcset'
+          ? value.replace(/[^,\s]\S*/g, (token) => {
+              const candidate = token.replace(/,+$/, '')
+              return rebase(candidate) + token.slice(candidate.length)
+            })
+          : rebase(value)
+    }
+    if (url === value) continue
+    output += html.slice(cursor, start) + url
+    cursor = end
+  }
+  return output + html.slice(cursor)
 }
 
 export function htmlPlugin(config: ResolvedConfig): NastiPlugin {
@@ -122,7 +154,6 @@ export function htmlPlugin(config: ResolvedConfig): NastiPlugin {
         })
       }
 
-      if (config.command === 'build') html = rebasePublicAssets(html, config)
       return { html, tags }
     },
   }

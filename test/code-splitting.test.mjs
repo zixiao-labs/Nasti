@@ -133,19 +133,58 @@ test('renderBundle sees every rendered chunk and its edits participate in hashin
   assert.notEqual(a.fileName, b.fileName)
 })
 
+test('JSDoc does not turn a CommonJS dependency into a mixed module before bundling', async (t) => {
+  const root = fixture(t)
+  const dependency = path.join(root, 'node_modules/counter')
+  fs.mkdirSync(dependency, { recursive: true })
+  fs.writeFileSync(path.join(dependency, 'package.json'), '{"name":"counter","main":"index.js"}')
+  const source = `/** @license MIT */
+    class Counter { #x = 42; read() { return this.#x } }
+    module.exports = new Counter().read()`
+  fs.writeFileSync(path.join(dependency, 'index.js'), source)
+  fs.writeFileSync(path.join(root, 'src/main.ts'), `import value from 'counter'; export { value }`)
+  for (const framework of ['vue', 'react', 'preact']) {
+    let beforeBundling
+    const { output } = await build({
+      root,
+      framework,
+      logLevel: 'silent',
+      build: { target: 'es2018', minify: false },
+      plugins: [
+        {
+          name: 'fixture:inspect-cjs',
+          transform: {
+            order: 'post',
+            handler(code, id) {
+              if (/[\\/]counter[\\/]index\.js$/.test(id)) beforeBundling = code
+            },
+          },
+        },
+      ],
+    })
+    assert.equal(beforeBundling, source, framework)
+    const entry = output.find((chunk) => chunk.isEntry)
+    assert.doesNotMatch(entry.code, /#x|@oxc-project\/runtime/)
+    assert.equal((await import(`data:text/javascript,${encodeURIComponent(entry.code)}`)).value, 42)
+  }
+})
+
 test('standard decorators and accessors use embedded helpers in dev and both builds', async (t) => {
   const root = fixture(t)
+  fs.writeFileSync(path.join(root, 'src/base.js'), `export class Base { accessor value = 21 }`)
   fs.writeFileSync(
     path.join(root, 'src/main.ts'),
     `
+    import { Base } from './base.js'
     function double() { return { init(value: number) { return value * 2 } } }
-    class Counter { @double accessor count = 21 }
+    class Counter { @double accessor count = new Base().value }
     export const result = new Counter().count
   `,
   )
   const config = { root, logLevel: 'silent', environments: { ssr: { entry: 'src/main.ts' } } }
   const server = await createServer(config)
   t.after(() => server.close())
+  assert.doesNotMatch((await server.transformRequest('/src/base.js')).code, /accessor value/)
   const { code } = await server.transformRequest('/src/main.ts')
   assert.doesNotMatch(code, /@double|accessor count/)
   const helpers = [...code.matchAll(/["'](\/@modules\/@oxc-project\/runtime\/helpers\/\w+)["']/g)]

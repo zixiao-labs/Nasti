@@ -84,7 +84,8 @@ my-project/
 （默认 `dist/`），保留子目录和文件名，不加哈希。入口 HTML 中的相对脚本路径按原 HTML
 所在目录解析。公共脚本不打包，输出到 `index.html` 时按 `base` 改写；指向公共文件的
 根路径（包括 `img` 和 `source` 的 `srcset` 候选项）也按 `base` 改写。
-构建跳过符号链接、`.env`、私钥及保留名称 `nasti-start.json`、`server/server.mjs`、
+`public/` 根目录本身不能是符号链接，否则开发服务器和构建都会报错。构建跳过目录内的
+符号链接、`.env`、私钥及保留名称 `nasti-start.json`、`server/server.mjs`、
 `.nasti-public.json` 和 `.nasti-public.tmp`。输出目录与 `public/` 不能相互包含。
 
 使用 `emptyOutDir: false` 时，请保留 `.nasti-public.json`。复制报错后可修复原因并重试；

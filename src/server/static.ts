@@ -3,7 +3,7 @@ import path from 'node:path'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import sirv from 'sirv'
 import { readHtmlFile } from '../plugins/html.js'
-import { isPublicFile } from '../core/public-dir.js'
+import { decodeUrlPath, isPublicPath } from '../core/public-dir.js'
 import { isSensitiveDevPath, isUnderRoot, resolveDevFile } from './fs-allow.js'
 
 /** Static HTML pages in public/ must reach the static handler, not the SPA fallback. */
@@ -11,7 +11,7 @@ export function isAppHtml(root: string, pathname: string): boolean {
   return (
     pathname === '/' ||
     pathname === '/index.html' ||
-    (pathname.endsWith('.html') && !isPublicFile(root, pathname))
+    (pathname.endsWith('.html') && !isPublicPath(root, pathname))
   )
 }
 
@@ -28,12 +28,7 @@ export function serveDevStatic(root: string, publicOnly = false) {
   const serve = sirv(mount, { dev: true, etag: true, extensions: [] })
   return (req: IncomingMessage, res: ServerResponse, next: () => void) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') return next()
-    let pathname: string
-    try {
-      pathname = decodeURIComponent((req.url ?? '/').split(/[?#]/, 1)[0])
-    } catch {
-      return next()
-    }
+    const pathname = decodeUrlPath(req.url ?? '/')
     if (
       !pathname.startsWith('/') ||
       /[\\\0?#]/.test(pathname) ||

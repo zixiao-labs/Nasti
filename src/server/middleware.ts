@@ -16,6 +16,7 @@ import {
 } from '../core/transformer.js'
 import { processHtml } from '../plugins/html.js'
 import { isAppHtml, readDevHtml } from './static.js'
+import { decodeUrlPath } from '../core/public-dir.js'
 import { loadEnv, buildEnvDefine, ssrDefineOverrides } from '../core/env.js'
 import { removeTimestampQuery } from '../core/url.js'
 import { isAssetFile } from '../plugins/assets.js'
@@ -335,7 +336,7 @@ export function transformMiddleware(ctx: TransformMiddlewareContext) {
     }
 
     // 处理 HTML 请求
-    if (isAppHtml(ctx.config.root, url.split(/[?#]/, 1)[0])) {
+    if (isAppHtml(ctx.config.root, decodeUrlPath(url))) {
       const html = await readDevHtml(ctx.config.root, ctx.config.environments.client?.html)
       if (html) {
         let processedHtml = html

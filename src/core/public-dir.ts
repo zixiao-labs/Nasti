@@ -37,16 +37,39 @@ function regularFile(dir: string, name: string) {
   if (stat?.isFile()) return stat
 }
 
+export function decodeUrlPath(url: string): string {
+  try {
+    return decodeURIComponent(url.split(/[?#]/, 1)[0])
+  } catch {
+    return ''
+  }
+}
+
 /** A public URL is relative to the site root, not the source HTML's directory. */
 export function isPublicFile(root: string, url: string): boolean {
+  return isPublicPath(root, decodeUrlPath(url))
+}
+
+/** Use the same decoded pathname for routing and lookup, including literal '%' filenames. */
+export function isPublicPath(root: string, pathname: string): boolean {
   try {
-    const name = decodeURIComponent(url.split(/[?#]/, 1)[0]).replace(/^\/|^\.\//, '')
+    const name = pathname.replace(/^\/|^\.\//, '')
     if (/[\\:?#]/.test(name) || isSensitiveDevPath(name) || isReserved(name)) return false
     return !!regularFile(path.join(root, 'public'), name)
   } catch {
-    // Invalid encodings, oversized URL segments and inaccessible files are not public.
+    // Oversized URL segments and inaccessible files are not public.
     return false
   }
+}
+
+/** A missing public/ is optional. A linked root would silently drop the whole tree. */
+export function checkPublicSource(root: string): boolean {
+  const dir = path.join(root, 'public')
+  const stat = fs.lstatSync(dir, { throwIfNoEntry: false })
+  if (stat?.isSymbolicLink()) {
+    throw new Error(`[nasti] public/ source cannot be a symlink: ${dir}`)
+  }
+  return !!stat?.isDirectory()
 }
 
 /** Inclusive containment for output cleanup. `..cache` is a child, not `..`. */
@@ -64,6 +87,7 @@ function realOutputPath(dir: string): string {
 
 /** Check before emptyOutDir can remove the source, not just before copying. */
 export function assertPublicOutput(root: string, outDir: string): void {
+  checkPublicSource(root)
   const dir = path.join(root, 'public')
   const source = realOutputPath(dir)
   const output = realOutputPath(outDir)
@@ -139,7 +163,7 @@ export function copyPublicDir(root: string, outDir: string): void {
   }
 
   assertPublicCopyComplete(outDir)
-  const hasSource = fs.lstatSync(source, { throwIfNoEntry: false })?.isDirectory()
+  const hasSource = checkPublicSource(root)
   const prior = fs.lstatSync(manifest, { throwIfNoEntry: false })
   if (!hasSource && !prior) return
   if (fs.lstatSync(outDir).isSymbolicLink() || prior?.isSymbolicLink()) {

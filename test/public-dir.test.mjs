@@ -41,7 +41,9 @@ function assertPreviewRejected(root, message, outDir = 'dist') {
 
 for (const bundledDev of [false, true]) {
   test(`public scripts and HTML are served verbatim (bundledDev: ${bundledDev})`, async (t) => {
-    const { config } = fixture(t)
+    const { config, files } = fixture(t)
+    fs.writeFileSync(path.join(files, 'index.html'), 'not the app')
+    fs.writeFileSync(path.join(files, '%69ndex.html'), 'literal percent')
     const server = await createServer({
       ...config,
       experimental: { bundledDev },
@@ -54,12 +56,58 @@ for (const bundledDev of [false, true]) {
       assert.equal(response.status, 200)
       return response.text()
     }
-    assert.match(await get('/'), /src="\/vendor\.js\?v=2"/)
+    const app = await get('/')
+    assert.match(app, /src="\/vendor\.js\?v=2"/)
+    assert.equal(await get('/index.html'), app)
+    assert.equal(await get('/%69ndex.html?view=app'), app)
+    assert.equal(await get('/index%2Ehtml'), app)
+    assert.equal(await get('/%2569ndex.html'), 'literal percent')
     assert.equal(await get('/vendor.js?v=2'), 'window.vendor = true;')
     assert.equal(await get('/help.html'), '<p>Static page</p>')
+    assert.equal(await get('/%68elp.html'), '<p>Static page</p>')
     assert.equal(await get('/robots.txt'), 'User-agent: *')
   })
 }
+
+test('a public script rebased onto a source entry URL keeps its own identity', async (t) => {
+  const { root, config } = fixture(t)
+  fs.mkdirSync(path.join(root, 'app'))
+  fs.writeFileSync(path.join(root, 'app/vendor.js'), 'console.log("app entry")')
+  fs.writeFileSync(
+    path.join(root, 'index.html'),
+    '<script src="/vendor.js"></script><script type="module" src="/app/vendor.js"></script>',
+  )
+  const { output } = await build({ ...config, base: '/app/' })
+  const entries = output.filter((chunk) => chunk.isEntry)
+  assert.equal(entries.length, 1)
+  assert.equal(
+    fs.readFileSync(path.join(root, 'dist/index.html'), 'utf8'),
+    `<script src="/app/vendor.js"></script><script type="module" src="/app/${entries[0].fileName}"></script>`,
+  )
+})
+
+test('only real HTML attributes are rewritten, including unquoted URLs', async (t) => {
+  const { root, files, config } = fixture(t)
+  fs.writeFileSync(path.join(files, 'logo.png'), 'logo')
+  const text = `<textarea><img src="/logo.png"></textarea>
+    <script>const example = '<img src="/logo.png"><script src="/missing.js">'</script>
+    <!-- <a href="/help.html"><script src="/missing.js"></script> -->
+    <style>body::before { content: '<img src="/logo.png">' }</style>`
+  fs.writeFileSync(
+    path.join(root, 'index.html'),
+    `${text}
+    <img src=/logo.png><a href=/help.html>Help</a><video poster=/logo.png></video>
+    <script src=/vendor.js></script><script type=module src=/main.js></script>`,
+  )
+  const { output } = await build({ ...config, base: '/app/' })
+  const entry = output.find((chunk) => chunk.isEntry)
+  assert.equal(
+    fs.readFileSync(path.join(root, 'dist/index.html'), 'utf8'),
+    `${text}
+    <img src=/app/logo.png><a href=/app/help.html>Help</a><video poster=/app/logo.png></video>
+    <script src=/app/vendor.js></script><script type=module src=/app/${entry.fileName}></script>`,
+  )
+})
 
 test('nested HTML resolves scripts relative to the HTML before checking public files', async (t) => {
   const { root, files, config } = fixture(t)
@@ -241,6 +289,20 @@ test('retained output removes only unchanged public copies, even after public/ i
   assert.equal(fs.existsSync(path.join(outDir, 'icons/app icon.png')), false)
   assert.equal(fs.readFileSync(path.join(outDir, 'robots.txt'), 'utf8'), 'managed elsewhere')
   assert.equal(fs.readFileSync(path.join(outDir, 'keep.txt'), 'utf8'), 'keep')
+})
+
+test('a symlinked public root fails before dev startup or build output cleanup', async (t) => {
+  const { root, files, config } = fixture(t)
+  const shared = path.join(root, '../shared')
+  fs.renameSync(files, shared)
+  fs.symlinkSync(shared, files, 'junction')
+  fs.writeFileSync(path.join(root, 'index.html'), '<script src="/main.js"></script>')
+  fs.mkdirSync(path.join(root, 'dist'))
+  const retained = path.join(root, 'dist/keep.txt')
+  fs.writeFileSync(retained, 'keep')
+  await assert.rejects(build(config), /public\/.*symlink/)
+  assert.equal(fs.readFileSync(retained, 'utf8'), 'keep')
+  await assert.rejects(createServer(config), /public\/.*symlink/)
 })
 
 test('public cleanup does not follow a replaced output directory', async (t) => {

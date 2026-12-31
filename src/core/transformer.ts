@@ -44,12 +44,15 @@ function mayHaveDecorators(code: string): boolean {
   return (code.includes('@') || code.includes('accessor')) && /\bclass\b/.test(code)
 }
 
+/** Rolldown already lowers plain JS with the configured target and module kind.
+ * Pre-transforming it based on a JSDoc match can inject ESM imports into CommonJS. */
+export function shouldPreTransform(id: string): boolean {
+  return TS_EXTENSIONS.test(id) || JSX_EXTENSIONS.test(id)
+}
+
+/** Standalone dev transforms have no subsequent Rolldown pass. */
 export function shouldTransform(id: string, code: string): boolean {
-  return (
-    TS_EXTENSIONS.test(id) ||
-    JSX_EXTENSIONS.test(id) ||
-    (JS_EXTENSIONS.test(id) && mayHaveDecorators(code))
-  )
+  return shouldPreTransform(id) || (JS_EXTENSIONS.test(id) && mayHaveDecorators(code))
 }
 
 /** Plugin maps may be serialized; Oxc requires a v3 map object. */

@@ -40,17 +40,13 @@ import { dev, viteReactRefreshWrapperPlugin } from 'rolldown/experimental'
 import type { RolldownOutput } from 'rolldown'
 import type { ResolvedConfig } from '../../types.js'
 import type { NastiEnvironment } from '../../core/environment.js'
-import {
-  getRolldownOptions,
-  replaceEntryScript,
-  resolveClientEntries,
-  toRolldownPlugins,
-} from '../../build/index.js'
-import { processHtml } from '../../plugins/html.js'
+import { getRolldownOptions, resolveClientEntries, toRolldownPlugins } from '../../build/index.js'
+import { processHtml, rewriteHtmlUrls } from '../../plugins/html.js'
 import { isAppHtml, readDevHtml } from '../static.js'
+import { decodeUrlPath } from '../../core/public-dir.js'
 import { devFileAccessPlugin } from '../fs-allow.js'
 import { createPatchHandler } from './patch.js'
-import { transformReactCode } from '../../core/transformer.js'
+import { shouldPreTransform, transformReactCode } from '../../core/transformer.js'
 import { getReactRefreshRuntimeEsm } from '../middleware.js'
 import { createDebugger } from '../../core/debug.js'
 
@@ -115,7 +111,7 @@ export async function createBundledDevServer(opts: BundledDevOptions): Promise<B
     for (const file of result.output) {
       memoryFiles.set(file.fileName, file.type === 'chunk' ? file.code : file.source)
       if (file.type === 'chunk' && file.isEntry && file.facadeModuleId) {
-        entryFileNames.set(file.facadeModuleId, file.fileName)
+        entryFileNames.set(path.normalize(file.facadeModuleId), file.fileName)
       }
     }
   }
@@ -263,14 +259,14 @@ export async function createBundledDevServer(opts: BundledDevOptions): Promise<B
     void (async () => {
       const rawUrl = req.url ?? '/'
       const url = new URL(rawUrl, 'http://localhost')
-      const pathname = decodeURIComponent(url.pathname)
+      const pathname = decodeUrlPath(url.pathname)
 
       if (await handlePatch(req, res, url)) return
 
       // DefaultDevRuntime 收到 Changed 后会重新加载。取最新产物后再检查 ETag，
       // 即使编辑时没有 WebSocket 连接，刷新页面也不能命中旧代码。
       const fileName = pathname.replace(/^\//, '')
-      const isHtml = isAppHtml(root, url.pathname)
+      const isHtml = isAppHtml(root, pathname)
       if (isHtml || memoryFiles.get(fileName)) await engine.ensureLatestBuildOutput()
       const hit = memoryFiles.get(fileName)
       if (hit) {
@@ -461,6 +457,7 @@ function createBundledOxcRefreshPlugin(config: ResolvedConfig) {
     name: 'nasti:bundled-oxc-refresh',
     async transform(code: string, id: string) {
       const clean = id.split('?')[0]
+      if (!shouldPreTransform(clean)) return null
       const result = await transformReactCode(clean, code, {
         react: config.react,
         consumer: 'client',
@@ -497,15 +494,5 @@ async function renderBundledIndexHtml(
     }
   }
   // 入口 script src → 内存产物 URL
-  for (const [facadeModuleId, fileName] of entryFileNames) {
-    processed = replaceEntryScript(
-      processed,
-      facadeModuleId,
-      fileName,
-      config,
-      config.environments.client?.html ?? 'index.html',
-      '/',
-    )
-  }
-  return processed
+  return rewriteHtmlUrls(processed, config, entryFileNames)
 }

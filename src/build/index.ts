@@ -24,15 +24,9 @@ import { resolveMinifyOption } from '../core/minify.js'
 import { resolvePluginList } from '../plugins/builtins.js'
 import { NastiEnvironment } from '../core/environment.js'
 import { createCssEngine, getCssMetadata, type CssEngine } from '../core/css-engine.js'
-import {
-  htmlPlugin,
-  readHtmlFile,
-  processHtml,
-  replaceScriptSources,
-  resolveHtmlEntries,
-} from '../plugins/html.js'
+import { readHtmlFile, processHtml, resolveHtmlEntries, rewriteHtmlUrls } from '../plugins/html.js'
 import { reactPlugin } from '../plugins/react.js'
-import { transformCode, shouldTransform } from '../core/transformer.js'
+import { transformCode, shouldPreTransform } from '../core/transformer.js'
 import { loadEnv, buildEnvDefine, ssrDefineOverrides } from '../core/env.js'
 import { getPluginHook, type RolldownHookName } from '../core/plugin-hooks.js'
 import {
@@ -456,7 +450,7 @@ function createOxcTransformPlugin(config: ResolvedConfig, environment: NastiEnvi
   return {
     name: 'nasti:oxc-transform',
     transform(code: string, id: string) {
-      if (!shouldTransform(id, code)) return null
+      if (!shouldPreTransform(id)) return null
       const result = transformCode(id, code, {
         sourcemap: !!environment.options.build.sourcemap,
         build: environment.options.build,
@@ -663,10 +657,10 @@ async function buildClientEnvironment(
     if (html) {
       let processedHtml = html
 
-      // 执行 transformIndexHtml 钩子：用户插件 + 内置 htmlPlugin
-      const htmlPlugins = [...allPlugins.filter((p) => p.transformIndexHtml), htmlPlugin(config)]
-      for (const p of htmlPlugins) {
-        const result = await p.transformIndexHtml!(processedHtml)
+      // 用户插件可以修改或注入资源标签，随后统一解析并改写 URL。
+      for (const p of allPlugins) {
+        if (!p.transformIndexHtml) continue
+        const result = await p.transformIndexHtml(processedHtml)
         if (typeof result === 'string') {
           processedHtml = result
         } else if (result && 'html' in result) {
@@ -676,23 +670,17 @@ async function buildClientEnvironment(
         }
       }
 
+      const entryFileNames = new Map<string, string>()
+      for (const chunk of output) {
+        if (chunk.type === 'chunk' && chunk.isEntry && chunk.facadeModuleId) {
+          entryFileNames.set(path.normalize(chunk.facadeModuleId), chunk.fileName)
+        }
+      }
+      processedHtml = rewriteHtmlUrls(processedHtml, config, entryFileNames)
+
       // 注入抽取出的 CSS：entry chunk 的 css → 静态 <link rel="stylesheet">
       if (clientEnv.options.build.css.inject !== false) {
         processedHtml = injectCssLinks(processedHtml, cssEngine, config)
-      }
-
-      // 替换 script src 为打包后的路径（支持多入口）
-      for (const chunk of output) {
-        if (chunk.type === 'chunk' && chunk.isEntry && chunk.facadeModuleId) {
-          processedHtml = replaceEntryScript(
-            processedHtml,
-            chunk.facadeModuleId,
-            chunk.fileName,
-            config,
-            htmlFile,
-            config.base,
-          )
-        }
       }
 
       fs.writeFileSync(path.resolve(outDir, 'index.html'), processedHtml)
@@ -818,24 +806,4 @@ function injectCssLinks(html: string, cssEngine: CssEngine, config: ResolvedConf
     }
   }
   return cssLinkTags.length > 0 ? processHtml(html, cssLinkTags) : html
-}
-
-export function replaceEntryScript(
-  html: string,
-  facadeModuleId: string,
-  fileName: string,
-  config: ResolvedConfig,
-  htmlFile: string,
-  urlPrefix: string,
-): string {
-  const rootRelative = path.relative(config.root, facadeModuleId).split(path.sep).join('/')
-  const resolvedHtmlFile = path.resolve(config.root, htmlFile)
-  const htmlRelative = path
-    .relative(path.dirname(resolvedHtmlFile), facadeModuleId)
-    .split(path.sep)
-    .join('/')
-  const candidates = new Set([rootRelative, `/${rootRelative}`, htmlRelative, `./${htmlRelative}`])
-  return replaceScriptSources(html, (src) => {
-    if (candidates.has(src.split(/[?#]/, 1)[0])) return urlPrefix + fileName
-  })
 }

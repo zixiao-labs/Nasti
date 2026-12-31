@@ -3,7 +3,7 @@
 // 保留 `nasti:oxc-transform` 插件名与生产构建中的原有位置，避免依赖旧顺序的
 // Nasti/Vite 兼容插件发生行为变化；真正的配置与可选 Compiler 选择集中在这里。
 import type { EnvironmentInstance, NastiPlugin, ResolvedConfig } from '../types.js'
-import { matchesReactFilter, transformReactCode } from '../core/transformer.js'
+import { matchesReactFilter, shouldPreTransform, transformReactCode } from '../core/transformer.js'
 
 const REACT_FILE_RE = /\.[jt]sx(?:[?#].*)?$/
 
@@ -12,6 +12,7 @@ export function reactPlugin(config: ResolvedConfig, environment: EnvironmentInst
     name: 'nasti:oxc-transform',
 
     async transform(code, id) {
+      if (!shouldPreTransform(id)) return null
       const result = await transformReactCode(id, code, {
         react: config.react,
         consumer: environment.consumer,
