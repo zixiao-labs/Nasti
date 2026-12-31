@@ -70,11 +70,13 @@ test('Vue and Vapor SFCs only receive a scope ID when a style is scoped', async 
   const server = await createServer({ root, framework: 'vue', logLevel: 'silent' })
   t.after(() => server.close())
 
+  // HMR reads the previous ID, but unscoped components must not assign one.
+  const scopeMarker = /__scopeId\s*=(?!=)|data-v-/
   const plain = await server.transformRequest('/src/Plain.vue')
-  assert.doesNotMatch(plain.code, /__scopeId/)
+  assert.doesNotMatch(plain.code, scopeMarker)
   assert.match(plain.code, /__hmrId/)
   const only = await server.transformRequest('/src/Only.vue')
-  assert.doesNotMatch(only.code, /__scopeId|data-v-/)
+  assert.doesNotMatch(only.code, scopeMarker)
 
   const mixed = await server.transformRequest('/src/Mixed.vue')
   const scopeId = mixed.code.match(/__scopeId\s*=\s*"(data-v-\w+)"/)?.[1]

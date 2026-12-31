@@ -425,6 +425,57 @@ test(
   },
 )
 
+async function openVuePage(t, server) {
+  await server.listen(0)
+  const playwright = createRequire(
+    new URL('../playground/tanstack-react/package.json', import.meta.url),
+  )
+  const browser = await playwright('playwright').chromium.launch({
+    executablePath: process.env.NASTI_CHROME_PATH || undefined,
+  })
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  const errors = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  await page.goto(`http://127.0.0.1:${server.config.server.port}`)
+  return { page, errors }
+}
+
+test(
+  'Vue HMR updates DOM scope attributes when scoped is added or removed',
+  { skip: process.env.NASTI_BROWSER_TESTS !== '1', timeout: 30000 },
+  async (t) => {
+    const f = fixture(t, false)
+    const write = (scoped, color) =>
+      f.write(
+        'App.vue',
+        `<script>export default { data: () => ({ count: 0 }) }</script>
+         <template><button @click="count++">${color}: {{ count }}</button></template>
+         <style${scoped ? ' scoped' : ''}>button { color: ${color} }</style>`,
+      )
+    write(false, 'red')
+    const { page, errors } = await openVuePage(t, await f.serve({ environments: {} }))
+    const button = page.getByRole('button')
+    await button.waitFor()
+    let navigations = 0
+    page.on('framenavigated', () => navigations++)
+
+    write(true, 'blue')
+    await page.getByText('blue: 0').waitFor()
+    assert.equal(await button.evaluate((el) => getComputedStyle(el).color), 'rgb(0, 0, 255)')
+
+    await button.click()
+    write(true, 'green')
+    await page.getByText('green: 1').waitFor()
+
+    write(false, 'red')
+    await page.getByText('red: 0').waitFor()
+    assert.doesNotMatch(await button.evaluate((el) => el.outerHTML), /data-v-/)
+    assert.equal(navigations, 0)
+    assert.deepEqual(errors, [])
+  },
+)
+
 test(
   'Vize renders in Chromium and hot-reloads the component and its scoped CSS',
   {
@@ -433,19 +484,7 @@ test(
   },
   async (t) => {
     const f = fixture(t)
-    const server = await f.serve()
-    await server.listen(0)
-    const playwright = createRequire(
-      new URL('../playground/tanstack-react/package.json', import.meta.url),
-    )
-    const browser = await playwright('playwright').chromium.launch({
-      executablePath: process.env.NASTI_CHROME_PATH || undefined,
-    })
-    t.after(() => browser.close())
-    const page = await browser.newPage()
-    const errors = []
-    page.on('pageerror', (error) => errors.push(error.message))
-    await page.goto(`http://127.0.0.1:${server.config.server.port}`)
+    const { page, errors } = await openVuePage(t, await f.serve())
     const button = page.getByRole('button')
     await button.click()
     assert.equal(await button.textContent(), '计数: 1')
