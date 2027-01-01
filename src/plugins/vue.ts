@@ -302,6 +302,7 @@ export function vuePlugin(config: ResolvedConfig, environmentName = 'client'): N
         })
       }
       const scopeId = hashId(id)
+      const hasScoped = descriptor.styles.some((style: { scoped?: boolean }) => style.scoped)
       const wantsSourceMap = !!config.build.sourcemap || transformedSfc.map != null
       const vapor = resolveVaporMode(descriptor, vueOptions, sfc, config)
       if (vapor && sfc.version) {
@@ -364,6 +365,7 @@ export function vuePlugin(config: ResolvedConfig, environmentName = 'client'): N
           source: transformedTemplate.code,
           filename: id,
           id: scopeId,
+          scoped: hasScoped,
           inMap: templateInputMap,
           vapor,
           compilerOptions: {
@@ -371,7 +373,6 @@ export function vuePlugin(config: ResolvedConfig, environmentName = 'client'): N
             // Vapor 在 bindingMetadata 缺失时需要空对象（与 Vite / compiler-sfc 一致）
             bindingMetadata:
               customCompilerOptions.bindingMetadata ?? scriptBindings ?? (vapor ? {} : undefined),
-            scopeId: `data-v-${scopeId}`,
           },
         })
         templateCode = compiled.code
@@ -448,8 +449,9 @@ export function vuePlugin(config: ResolvedConfig, environmentName = 'client'): N
         )
       }
 
-      // scoped 标记
-      append(`\n__sfc__.__scopeId = "data-v-${scopeId}"\n`)
+      if (hasScoped) {
+        append(`\n__sfc__.__scopeId = "data-v-${scopeId}"\n`)
+      }
 
       // HMR
       if (isDev) {
@@ -520,7 +522,16 @@ function styleImports(filename: string, count: number): string {
 
 function vueHmrCode(scopeId: string, component: string, update: 'reload' | 'rerender'): string {
   // Vize can inline the render inside setup(), where rerender() cannot replace it.
-  const argument = update === 'reload' ? 'updated' : 'updated.render'
+  // Changing scoped also needs a new component definition, not just a new render.
+  const reload = '__VUE_HMR_RUNTIME__.reload(updated.__hmrId, updated)'
+  const applyUpdate =
+    update === 'reload'
+      ? reload
+      : `if (${component}.__scopeId !== updated.__scopeId) {
+        ${reload}
+      } else {
+        __VUE_HMR_RUNTIME__.rerender(updated.__hmrId, updated.render)
+      }`
   return `
 ${component}.__hmrId = ${JSON.stringify(scopeId)}
 if (typeof __VUE_HMR_RUNTIME__ !== 'undefined') {
@@ -531,7 +542,7 @@ if (import.meta.hot) {
     if (!mod) return
     const { default: updated } = mod
     if (typeof __VUE_HMR_RUNTIME__ !== 'undefined') {
-      __VUE_HMR_RUNTIME__.${update}(updated.__hmrId, ${argument})
+      ${applyUpdate}
     }
   })
 }
