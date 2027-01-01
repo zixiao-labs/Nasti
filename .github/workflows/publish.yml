@@ -3,7 +3,7 @@ name: Publish to npm
 on:
   push:
     tags:
-      - 'v*'
+      - 'v2.*'
   workflow_dispatch:
 
 # OIDC Trusted Publisher 所需权限（无需 NPM_TOKEN）
@@ -49,7 +49,13 @@ jobs:
           ls -lh dist/
 
       - name: Publish with provenance
-        run: npm publish --provenance --access public
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [[ "$version" != 2.* || "$GITHUB_REF_TYPE" != tag || "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::LTS publishing requires a v2.* tag matching package version $version"
+            exit 1
+          fi
+          npm publish --provenance --access public --tag lts
         env:
           NODE_AUTH_TOKEN: ''
         # 依赖安装/构建走 pnpm，但发布仍用 npm CLI：
