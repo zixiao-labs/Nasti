@@ -1,7 +1,7 @@
 // HTML 入口处理插件 - index.html 处理与脚本注入
 import path from 'node:path'
 import fs from 'node:fs'
-import { parse } from 'parse5'
+import { parse, parseFragment, type DefaultTreeAdapterTypes } from 'parse5'
 import type { NastiPlugin, ResolvedConfig, HtmlTagDescriptor } from '../types.js'
 import { joinPublicPath } from '../core/build-app-context.js'
 import { isPublicFile } from '../core/public-dir.js'
@@ -35,35 +35,55 @@ interface HtmlUrl {
   end: number
 }
 
+function* htmlElements(root: DefaultTreeAdapterTypes.ParentNode) {
+  const nodes = root.childNodes.slice()
+  while (nodes.length) {
+    const node = nodes.pop()!
+    if (!('tagName' in node)) continue
+    yield node
+    const children = 'content' in node ? node.content.childNodes : node.childNodes
+    for (const child of children) nodes.push(child)
+  }
+}
+
 /** Let the HTML parser identify tags, but edit only the original value spans.
  * Serializing the tree would also change whitespace, entities and quoting. */
 function htmlUrls(html: string, includeNoscript = false) {
   const urls: HtmlUrl[] = []
-  // Parse fallback markup for public asset rebasing, never for entry discovery.
-  const nodes = parse(html, {
-    sourceCodeLocationInfo: true,
-    scriptingEnabled: !includeNoscript,
-  }).childNodes.slice()
-  while (nodes.length) {
-    const node = nodes.pop()!
-    if (!('tagName' in node)) continue
-    const children = 'content' in node ? node.content.childNodes : node.childNodes
-    for (const child of children) nodes.push(child)
-
+  function collect(node: DefaultTreeAdapterTypes.Element, offset: number) {
     const tag = node.tagName
     const attributes = URL_ATTRIBUTES.get(tag)
-    if (!attributes) continue
+    if (!attributes) return
     for (const { name: attr, value, namespace } of node.attrs) {
       if (namespace || !attributes.includes(attr)) continue
       const location = node.sourceCodeLocation?.attrs?.[attr]
       if (!location) continue
-      const { startOffset, endOffset } = location
+      const startOffset = offset + location.startOffset
+      const endOffset = offset + location.endOffset
       const prefix = /^[^=]+=\s*(["']?)/.exec(html.slice(startOffset, endOffset))
       if (!prefix) continue
       const start = startOffset + prefix[0].length
       const quote = prefix[1]
       const end = endOffset - quote.length
       urls.push({ tag, attr, value, quote, start, end })
+    }
+  }
+
+  // Entry discovery and rewriting must see the same script-enabled document.
+  // Parse fallback markup in isolation so it cannot consume subsequent tags.
+  const options = { sourceCodeLocationInfo: true }
+  for (const node of htmlElements(parse(html, options))) {
+    collect(node, 0)
+    if (!includeNoscript || node.tagName !== 'noscript') continue
+    const text = node.childNodes[0]
+    if (text?.nodeName !== '#text' || !text.sourceCodeLocation) continue
+    const { startOffset, endOffset } = text.sourceCodeLocation
+    const fragment = parseFragment(html.slice(startOffset, endOffset), {
+      ...options,
+      scriptingEnabled: false,
+    })
+    for (const child of htmlElements(fragment)) {
+      if (child.tagName !== 'script') collect(child, startOffset)
     }
   }
   // HTML tree order can differ from source order (e.g. inside a table).

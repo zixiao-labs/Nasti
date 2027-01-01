@@ -115,18 +115,34 @@ test('noscript rebases fallback assets without adding script entries or rewritin
   const text = `<style>body::before { content: '<a href="/help.html">' }</style>
     <textarea><a href="/help.html"></textarea>
     <script>const example = '<a href="/help.html">'</script>
-    <script src="/missing.js"></script>`
+    <script src="/missing.js"></script><script src="/main.js"></script>`
   fs.writeFileSync(
     path.join(root, 'index.html'),
-    `<head><noscript><link rel="stylesheet" href="/fallback.css"></noscript></head>
+    `<head><noscript>\r\n<link rel="stylesheet" href="/fallback.css"></noscript></head>
      <body><noscript><a href="/help.html">Help</a>${text}</noscript>
      <script src="/main.js"></script></body>`,
   )
   const { output } = await build({ ...config, base: '/app/' })
   assert.equal(output.filter((item) => item.isEntry).length, 1)
   const html = fs.readFileSync(path.join(root, 'dist/index.html'), 'utf8')
-  assert.ok(html.includes('<noscript><link rel="stylesheet" href="/app/fallback.css"></noscript>'))
+  assert.ok(
+    html.includes('<noscript>\r\n<link rel="stylesheet" href="/app/fallback.css"></noscript>'),
+  )
   assert.ok(html.includes(`<noscript><a href="/app/help.html">Help</a>${text}</noscript>`))
+})
+
+test('an unclosed comment in noscript cannot hide the following entry script', async (t) => {
+  const { root, config } = fixture(t)
+  fs.writeFileSync(
+    path.join(root, 'index.html'),
+    '<noscript><!--</noscript><script src="/main.js"></script>',
+  )
+  const { output } = await build({ ...config, base: '/sub/' })
+  const entry = output.find((item) => item.isEntry)
+  assert.equal(
+    fs.readFileSync(path.join(root, 'dist/index.html'), 'utf8'),
+    `<noscript><!--</noscript><script src="/sub/${entry.fileName}"></script>`,
+  )
 })
 
 test('HTML URLs use decoded attributes for lookup and escape rewritten values', async (t) => {
