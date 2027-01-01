@@ -5,7 +5,7 @@ import { rolldown } from 'rolldown'
 import type { ResolvedConfig } from '../types.js'
 import { electronPlugin } from '../plugins/electron.js'
 import { resolvePlugin } from '../plugins/resolve.js'
-import { transformCode, transformReactCode, shouldTransform } from '../core/transformer.js'
+import { transformCode, transformReactCode, shouldPreTransform } from '../core/transformer.js'
 import { loadEnv, buildEnvDefine, ssrDefineOverrides } from '../core/env.js'
 import { resolveMinifyOption } from '../core/minify.js'
 import { withRolldownLogger } from '../core/rolldown-logger.js'
@@ -74,6 +74,7 @@ export async function bundleElectronNode(
       {
         name: 'nasti:oxc-transform',
         async transform(code, id) {
+          if (!shouldPreTransform(id)) return null
           const result =
             config.framework === 'react'
               ? await transformReactCode(id, code, {
@@ -81,17 +82,17 @@ export async function bundleElectronNode(
                   consumer: 'server',
                   development: config.mode === 'development',
                   sourcemap: !!sourcemap,
+                  build: config.build,
                   target: config.electron.nodeTarget,
                   onWarning: (message) => config.logger.warn(`[nasti:react] ${message}`),
                 })
-              : shouldTransform(id)
-                ? transformCode(id, code, {
-                    sourcemap: !!sourcemap,
-                    jsxRuntime: 'automatic',
-                    jsxImportSource: 'vue',
-                    target: config.electron.nodeTarget,
-                  })
-                : null
+              : transformCode(id, code, {
+                  build: config.build,
+                  sourcemap: !!sourcemap,
+                  jsxRuntime: 'automatic',
+                  jsxImportSource: 'vue',
+                  target: config.electron.nodeTarget,
+                })
           if (!result) return null
           return { code: result.code, map: result.map ? JSON.parse(result.map) : undefined }
         },

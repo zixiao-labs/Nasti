@@ -1,5 +1,5 @@
 import type { NastiPlugin, ResolvedConfig } from '../types.js'
-import { transformCode } from '../core/transformer.js'
+import { shouldPreTransform, transformCode } from '../core/transformer.js'
 import { resolveProjectImport } from '../core/project-import.js'
 
 /**
@@ -22,13 +22,15 @@ export function preactPlugin(config: ResolvedConfig): NastiPlugin {
           config.mode === 'development' &&
           config.server.hmr !== false &&
           !/[\\/]node_modules[\\/]/.test(filename)
+        // Plain JS only needs this extra pass for Prefresh registration.
+        if (!refresh && !shouldPreTransform(filename)) return null
         const result = transformCode(filename, code, {
           jsx: true,
           jsxRuntime: 'automatic',
           jsxImportSource: 'preact',
           reactRefresh: refresh,
           sourcemap: config.command === 'serve' || !!config.build.sourcemap,
-          target: config.build.target,
+          build: config.build,
         })
         const hasRegistration = /\$RefreshReg\$\(/.test(result.code)
         const hasSignature = /\$RefreshSig\$\(/.test(result.code)

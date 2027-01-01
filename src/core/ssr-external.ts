@@ -8,6 +8,11 @@ export const NODE_BUILTINS = new Set([
   ...builtinModules.map((id) => `node:${id}`),
 ])
 
+/** Runtime helpers shipped inside Rolldown, not dependencies of the app. */
+export function isOxcHelper(id: string): boolean {
+  return /^@oxc-project\/runtime\/helpers\/\w+$/.test(id)
+}
+
 export function isBareImport(id: string): boolean {
   return (
     !id.startsWith('.') &&
@@ -56,6 +61,6 @@ export function createSsrExternal(
     if (Object.keys(resolve.alias ?? {}).some((key) => id === key || id.startsWith(key + '/'))) {
       return false
     }
-    return isBareImport(id) && !matchesNoExternal(id, resolve.noExternal)
+    return isBareImport(id) && !isOxcHelper(id) && !matchesNoExternal(id, resolve.noExternal)
   }
 }

@@ -3,7 +3,7 @@ import { statSync, type Stats } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import path from 'node:path'
 import { getEnvironmentData, setEnvironmentData } from 'node:worker_threads'
-import { FSWatcher, type ChokidarOptions, type FSWatcherEventMap } from 'chokidar'
+import { FSWatcher, type ChokidarOptions } from 'chokidar'
 
 function sameFile(left: Stats, right: Stats): boolean {
   return left.ino === right.ino && left.size === right.size && left.mtimeMs === right.mtimeMs
@@ -120,10 +120,7 @@ class DevWatcher extends FSWatcher {
     })
   }
 
-  override emit<E extends keyof FSWatcherEventMap>(
-    event: E,
-    ...args: E extends keyof FSWatcherEventMap ? FSWatcherEventMap[E] : never
-  ): boolean {
+  override emit(...[event, ...args]: Parameters<FSWatcher['emit']>): boolean {
     if (event === 'unlink' && typeof args[0] === 'string') {
       const file = path.normalize(args[0])
       if (this._pendingUnlinks.has(file)) {

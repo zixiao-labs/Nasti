@@ -260,11 +260,13 @@ cli
       const outDir = path.resolve(resolvedRoot, options.outDir)
 
       const app = connect()
-      const fs = await import('node:fs')
-      if (fs.existsSync(path.join(outDir, 'client/nasti-start.json'))) {
+      const { isStartOutput } = await import('./core/start-output.js')
+      if (isStartOutput(outDir)) {
         const { createTanStackStartPreview } = await import('./server/start-preview.js')
         app.use(await createTanStackStartPreview(outDir))
       } else {
+        const { assertPublicCopyComplete } = await import('./core/public-dir.js')
+        assertPublicCopyComplete(outDir)
         app.use(sirv(outDir, { single: true, etag: true, gzip: true, brotli: true }))
       }
 

@@ -112,6 +112,12 @@
     <div class="code-block"><pre><span class="func">config</span>(<span class="type">config</span>: NastiConfig, <span class="type">env</span>: { mode: string; command: string }): NastiConfig | null</pre></div>
     <p>在配置解析前修改配置。</p>
 
+    <h3>renderBundle（实验性）</h3>
+    <p>Rolldown 1.6 在全部 <code>renderChunk</code> 完成后、压缩和计算哈希前调用
+      <code>renderBundle(options, bundle)</code>。可检查多个 chunk，返回以临时文件名为键、
+      <code>{ code, map? }</code> 为值的 Map。请保留哈希占位符，不要直接修改 bundle 或改变导入导出关系。
+      需要最终文件名时改用 <code>generateBundle</code>。</p>
+
     <h3>configResolved</h3>
     <div class="code-block"><pre><span class="func">configResolved</span>(<span class="type">config</span>: ResolvedConfig): void</pre></div>
     <p>读取最终配置。</p>

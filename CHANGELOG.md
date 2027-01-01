@@ -1,5 +1,30 @@
 # Changelog
 
+## 3.4.0
+
+- Update Rolldown to `1.6.0` (Oxc `0.164.0`). Expose the experimental
+  `renderBundle` hook for cross-chunk edits before minification and hashing.
+  Standard decorators and auto-accessors lower at the default ES2022 target;
+  the dev server and SSR use the runtime helpers embedded in Rolldown.
+- Copy `public/` into the client output without hashing. Serve static HTML
+  pages directly in dev and keep public scripts out of the bundle entry list.
+  Public file URLs in the entry HTML respect `base` in production.
+- **Start preview:** Only the server build's manifest enables SSR. Keep both
+  `nasti-start.json` files. The client marker cannot prevent all older Preview
+  versions from serving server files: Nasti 2.7.0 Preview ignores it and serves
+  the entire output directory as static content. On upgrade or rollback,
+  rebuild into a clean directory with the same version used for preview.
+- **Compatibility:** CJS, IIFE and UMD entries with both a default export and
+  `export *` from an external now expose the default as `.default`. JSON
+  imports with `with { type: 'json' }` expose only the default export.
+- Support React Compiler `0.164.x`, Vize `0.935.0`, Redact `0.5.1` and the
+  TanStack Start `1.170.3` compiler pair alongside the previous 3.x baseline.
+  Update Vue and compiler-sfc together to `3.6.0-rc.21`.
+- Update the workspace to TypeScript 7 and Preact 11. Keep the published
+  Node.js requirements unchanged. Update `ws` and patch transitive dependencies
+  in the Solid and WebGPU playgrounds.
+- Maintain [2.x LTS](./SECURITY.md) separately for security backports.
+
 ## 3.3.1
 
 - Update the bundled `nasti` Agent Skill for Nasti 3.3, including bundled dev

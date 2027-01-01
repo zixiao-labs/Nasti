@@ -7,7 +7,7 @@
     "build": "nasti build"
   },
   "dependencies": {
-    "svelte": "^5.61.1"
+    "svelte": "^5.63.0"
   },
   "devDependencies": {
     "@nasti-toolchain/nasti": "workspace:*"

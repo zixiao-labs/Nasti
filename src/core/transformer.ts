@@ -1,6 +1,7 @@
 // OXC Transform 封装 - 高性能 TS/JSX/TSX 转译
-import { transformSync } from 'rolldown/utils'
-import type { ReactFileFilter, ResolvedReactOptions } from '../types.js'
+import { transformSync, type TransformOptions as OxcTransformOptions } from 'rolldown/utils'
+import { SourceMapConsumer, SourceMapGenerator } from 'source-map-js'
+import type { ReactFileFilter, ResolvedConfig, ResolvedReactOptions } from '../types.js'
 
 export interface TransformOptions {
   jsx?: boolean
@@ -9,7 +10,9 @@ export interface TransformOptions {
   preserveJsx?: boolean
   typescript?: boolean
   sourcemap?: boolean
+  inputMap?: OxcTransformOptions['inputMap']
   reactRefresh?: boolean
+  build?: ResolvedConfig['build']
   target?: string | string[]
 }
 
@@ -24,6 +27,8 @@ export interface ReactTransformOptions {
   development: boolean
   reactRefresh?: boolean
   sourcemap?: boolean
+  inputMap?: TransformOptions['inputMap']
+  build: ResolvedConfig['build']
   target?: string | string[]
   onWarning?: (message: string) => void
 }
@@ -34,10 +39,41 @@ const JSX_EXTENSIONS = /\.(jsx|tsx)$/
 const VUE_EXTENSION = /\.vue$/
 const SVELTE_EXTENSION = /\.svelte$/
 
-export function shouldTransform(id: string): boolean {
-  return (
-    TS_EXTENSIONS.test(id) || JSX_EXTENSIONS.test(id) || (JS_EXTENSIONS.test(id) && false) // JS 文件默认不转译，除非包含 JSX
-  )
+// Only a prefilter: Oxc, not the regexp, decides what is a decorator.
+function mayHaveDecorators(code: string): boolean {
+  return (code.includes('@') || code.includes('accessor')) && /\bclass\b/.test(code)
+}
+
+/** Rolldown already lowers plain JS with the configured target and module kind.
+ * Pre-transforming it based on a JSDoc match can inject ESM imports into CommonJS. */
+export function shouldPreTransform(id: string): boolean {
+  return TS_EXTENSIONS.test(id) || JSX_EXTENSIONS.test(id)
+}
+
+/** Standalone dev transforms have no subsequent Rolldown pass. */
+export function shouldTransform(id: string, code: string): boolean {
+  return shouldPreTransform(id) || (JS_EXTENSIONS.test(id) && mayHaveDecorators(code))
+}
+
+/** Plugin maps may be serialized; Oxc requires a v3 map object. */
+export function pluginInputMap(map: unknown): TransformOptions['inputMap'] {
+  if (typeof map === 'string') {
+    try {
+      map = JSON.parse(map)
+    } catch {
+      return undefined
+    }
+  }
+  const value = map as TransformOptions['inputMap']
+  if (value?.version !== 3 || !Array.isArray(value.sources) || typeof value.mappings !== 'string') {
+    return undefined
+  }
+  return {
+    ...value,
+    names: value.names ?? [],
+    // The native binding accepts strings only, while plugins may omit individual sources.
+    sourcesContent: value.sourcesContent?.map((source) => source ?? ''),
+  }
 }
 
 /**
@@ -54,8 +90,11 @@ export function transformCode(
 ): TransformOutput {
   const isTS = TS_EXTENSIONS.test(filename) || filename.endsWith('.tsx')
   const isJSX = JSX_EXTENSIONS.test(filename)
+  const transform = options.build?.rolldownOptions.transform
 
   const result = transformSync(filename, code, {
+    // A side-effect-only browser module still needs ESM imports for Oxc helpers.
+    sourceType: !/\.c[jt]s$/.test(filename) && mayHaveDecorators(code) ? 'module' : undefined,
     typescript: isTS ? {} : undefined,
     jsx: options.preserveJsx
       ? 'preserve'
@@ -67,7 +106,9 @@ export function transformCode(
           }
         : undefined,
     sourcemap: options.sourcemap ?? true,
-    target: options.target,
+    inputMap: options.inputMap,
+    target: options.target ?? transform?.target ?? options.build?.target,
+    decorator: transform?.decorator,
   })
 
   if (result.errors.length > 0) {
@@ -99,10 +140,12 @@ export async function transformReactCode(
     return null
   }
 
-  if (!options.react.compiler) {
-    if (!shouldTransform(filename)) return null
+  if (!shouldTransform(filename, code)) return null
+  if (!options.react.compiler || JS_EXTENSIONS.test(filename)) {
     return transformCode(filename, code, {
+      build: options.build,
       sourcemap: options.sourcemap,
+      inputMap: options.inputMap,
       jsxRuntime: options.react.jsxRuntime,
       jsxImportSource: options.react.jsxImportSource,
       reactRefresh: options.reactRefresh,
@@ -110,7 +153,6 @@ export async function transformReactCode(
     })
   }
 
-  if (!shouldTransform(filename)) return null
   const compiler = await loadReactCompiler()
   const compilerOptions = options.react.compiler
   const shouldCompile =
@@ -137,10 +179,33 @@ export async function transformReactCode(
     throw new Error(diagnostics.join('\n\n') || `React Compiler transform failed for ${filename}`)
   }
   for (const diagnostic of diagnostics) options.onWarning?.(diagnostic)
-  return {
-    code: result.code,
-    map: result.map ? JSON.stringify(result.map) : null,
+  // oxc-transform-react strips TS/JSX but has no target or decorator options.
+  // Preserve its mappings when lowering syntax left in the generated JS.
+  const output = mayHaveDecorators(result.code)
+    ? transformCode(cleanTransformId(filename), result.code, {
+        build: options.build,
+        target: options.target,
+        sourcemap: options.sourcemap,
+        inputMap: result.map ?? undefined,
+        preserveJsx: true,
+      })
+    : { code: result.code, map: result.map ? JSON.stringify(result.map) : null }
+
+  // Unlike transformSync, React Compiler has no inputMap option.
+  if (output.map && options.inputMap) {
+    try {
+      const compiled = new SourceMapConsumer(output.map)
+      if (compiled.sources.length === 1) {
+        const generator = SourceMapGenerator.fromSourceMap(compiled)
+        const input = new SourceMapConsumer(JSON.stringify(options.inputMap))
+        generator.applySourceMap(input, compiled.sources[0])
+        output.map = generator.toString()
+      }
+    } catch (error) {
+      options.onWarning?.(`Could not chain the plugin source map for ${filename}: ${error}`)
+    }
   }
+  return output
 }
 
 export function matchesReactFilter(

@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import { createRequire } from 'node:module'
 import type { NastiPlugin, ResolvedConfig } from '../types.js'
 import { resolveSsrDependency } from '../core/ssr-resolve.js'
-import { isBareImport } from '../core/ssr-external.js'
+import { isBareImport, isOxcHelper } from '../core/ssr-external.js'
 import { resolveClientDependency } from '../core/client-resolve.js'
 
 export function resolvePlugin(
@@ -13,6 +13,7 @@ export function resolvePlugin(
 ): NastiPlugin {
   const { alias, extensions } = config.resolve
   const require = createRequire(path.resolve(config.root, 'package.json'))
+  const helperBuilds = new Map<string, Promise<string>>()
 
   // 长 key 优先，避免 `@` 抢在 `@/utils` 之前
   const aliasEntries = Object.entries(alias).sort(([a], [b]) => b.length - a.length)
@@ -38,7 +39,7 @@ export function resolvePlugin(
     name: 'nasti:resolve',
     enforce: 'pre',
 
-    async resolveId(source, importer) {
+    async resolveId(source, importer, resolveOptions) {
       // 1. alias —— 优先：直接解析到磁盘上的目标文件
       for (const [key, value] of aliasEntries) {
         if (source === key || source.startsWith(key + '/')) {
@@ -103,6 +104,12 @@ export function resolvePlugin(
         // BG/MT 等双 client-consumer 环境会错误命中同一套 Node 条件导出。
         if (config.command === 'build') return null
 
+        // Native builds already have Rolldown's embedded Oxc runtime. Only the
+        // unbundled client and SSR runner need a virtual module for each helper.
+        if (isOxcHelper(source)) {
+          return resolveOptions.importerPhase == null ? '\0' + source : null
+        }
+
         // SSR dev must honor both ESM conditions and mainFields.
         // Virtual importers resolve from root rather than bundler CWD.
         if (this.environment?.consumer === 'server') {
@@ -119,6 +126,18 @@ export function resolvePlugin(
       // Only the unbundled plugin container needs a JS wrapper. Rolldown passes
       // LoadExtraOptions and must see the original JSON for its native loader.
       if (loadOptions) return null
+      if (id.startsWith('\0') && isOxcHelper(id.slice(1))) {
+        // The embedded runtime is immutable. URL variants share even the first build.
+        let build = helperBuilds.get(id)
+        if (!build) {
+          build = loadOxcHelper(id.slice(1)).catch((error) => {
+            helperBuilds.delete(id)
+            throw error
+          })
+          helperBuilds.set(id, build)
+        }
+        return build
+      }
       // 虚拟模块（Vite 约定的 `\0` 前缀）交给提供它的插件处理
       if (id.startsWith('\0') || id.includes('?')) return null
       // JSON 文件包装为 ES 模块
@@ -131,6 +150,13 @@ export function resolvePlugin(
       return null
     },
   }
+}
+
+/** Read the helper from the pinned bundler without requiring it in the app. */
+async function loadOxcHelper(input: string): Promise<string> {
+  const { build } = await import('rolldown')
+  const { output } = await build({ input, write: false })
+  return output[0].code
 }
 
 /** Build-only native fallback, after user resolvers have seen the real importer. */

@@ -30,8 +30,6 @@ export interface RedactOptions {
  * resolution, manifest reading/parsing, and upstream initialization errors.
  */
 export function redact(options: RedactOptions = {}): NastiPlugin {
-  let upstream: any[]
-  let root: string
   return {
     name: 'nasti:redact',
     enforce: 'pre',
@@ -78,7 +76,7 @@ export function redact(options: RedactOptions = {}): NastiPlugin {
           '[nasti:redact] TanStack Start requires the Redact classComponents feature.',
         )
       }
-      root = config.root
+      const root = config.root
       // React 18 needs Redact's separate post-transform contract. Fail explicitly
       // instead of silently omitting that compatibility pass.
       const react = JSON.parse(
@@ -88,10 +86,13 @@ export function redact(options: RedactOptions = {}): NastiPlugin {
         throw new Error('[nasti:redact] The native Redact adapter currently requires React 19.')
       }
       const { redact: createRedact } = await importProjectPackage(root, '@tanstack/redact/vite')
-      upstream = createRedact({ ...options, resolveFrom: root })
+      const [upstream] = createRedact({ ...options, resolveFrom: root })
       // The official integration contains no Vite runtime import. Its resolver
       // owns feature switches and canonical realpaths; bypass Vite-only hooks.
-      upstream[0].configResolved({ root })
+      upstream.configResolved({ root, logger: config.logger })
+      // Redact 0.5 uses an object hook with filters; older releases use a function.
+      // Let the native and unbundled adapters handle both forms and bind `this`.
+      this.resolveId = upstream.resolveId
       // External packages bypass our resolver for their own React imports.
       // Inline the whole eligible SSR graph, including transitive consumers,
       // so third-party packages cannot load a separate, real React runtime.
@@ -104,9 +105,6 @@ export function redact(options: RedactOptions = {}): NastiPlugin {
           continue
         environment.resolve.noExternal = true
       }
-    },
-    async resolveId(source, importer, resolveOptions) {
-      return upstream[0].resolveId.call(this, source, importer, resolveOptions)
     },
   }
 }

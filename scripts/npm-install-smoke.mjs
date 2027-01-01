@@ -51,6 +51,7 @@ try {
     '0.158.0',
     '0.162.0',
     '0.163.0',
+    '0.164.0',
   ]
   for (const compiler of [null, ...compilerVersions]) {
     const name = compiler ? `compiler-${compiler}` : 'plain-react'

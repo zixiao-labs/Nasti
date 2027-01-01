@@ -6,7 +6,7 @@ import type { ResolvedConfig, VueEnvironmentOptions } from '../types.js'
 type VizeNative = typeof import('@vizejs/native')
 
 const VIZE_PACKAGE = '@vizejs/native'
-const VIZE_INSTALL = `Install it in the consuming project: npm install -D --save-exact ${VIZE_PACKAGE}@0.878.0`
+const VIZE_INSTALL = `Install it in the consuming project: npm install -D --save-exact ${VIZE_PACKAGE}@0.935.0`
 const VIZE_BETA_WARNING =
   '[nasti:vue] The Vize compiler is in beta and is not recommended for production.'
 

@@ -7,7 +7,7 @@ description: Set up, configure, and troubleshoot Nasti (@nasti-toolchain/nasti),
 
 ## Start with the app
 
-1. Check the app's `package.json`, installed Nasti version, scripts, config, and entry files before suggesting changes. This guide targets Nasti 3.3 (`^20.19.0 || >=22.12.0` for Node.js); check `engines.node` for the installed version.
+1. Check the app's `package.json`, installed Nasti version, scripts, config, and entry files before suggesting changes. This guide targets Nasti 3.4 (`^20.19.0 || >=22.12.0` for Node.js); check `engines.node` for the installed version.
 2. Use the project's existing package manager. Add Nasti and any framework-specific dependencies to the app that uses them, not just the monorepo root.
 3. Identify the target: a regular web app uses an HTML entry, native TanStack Start supplies its own entries, and Electron uses separate main, preload, and renderer entries. Don't apply the web quick start unchanged to the other targets.
 4. Run the app's dev and production commands after changing config or plugins. Working in dev alone does not verify production bundling.
@@ -65,7 +65,9 @@ export default defineConfig({
 
 For Rolldown 1.5, migrate `experimentalInlineCommonChunks` to `build.rolldownOptions.output.codeSplitting.inlineChunks`. Enable it only for ESM output and explicitly set `build.rolldownOptions.preserveEntrySignatures` to `false` or `'exports-only'`. Keep `strictExecutionOrder` enabled and leave `preserveModules` and `experimental.onDemandWrapping` disabled.
 
-Prefer `onLog` for diagnostics. Let Rolldown load JSON in builds and bundled dev; don't add a JSON transform just because unbundled dev serves JSON imports as JavaScript.
+Rolldown 1.6 lowers standard decorators and auto-accessors at the default ES2022 target. Use the experimental `renderBundle` hook for cross-chunk edits before minification and hashing; return a map keyed by preliminary file name. In CJS, IIFE and UMD, an entry with both a default export and `export *` from an external now exposes its default as `.default`.
+
+Prefer `onLog` for diagnostics. Let Rolldown load JSON in builds and bundled dev; use a default import with `with { type: 'json' }`.
 
 ## Choose framework support
 
@@ -75,13 +77,13 @@ Set `framework` explicitly when multiple runtimes are present or automatic detec
 | --- | --- |
 | `react` | `react` and `react-dom`. JSX and Fast Refresh are built in. Install `oxc-transform-react` and set `react.compiler` only to opt into the experimental React Compiler. |
 | `vue` | `vue` and a compatible `@vue/compiler-sfc`. Check the tested Vue/compiler versions before enabling experimental Vapor Mode. |
-| `solid` | `solid-js`, `@babel/core`, `babel-preset-solid`, and `solid-refresh` for development refresh. |
+| `solid` | `solid-js@1`, `@babel/core@7`, `babel-preset-solid`, and `solid-refresh` for development refresh. |
 | `svelte` | Svelte 5 provides `svelte/compiler`. Nasti supports Svelte components, not SvelteKit routing or adapters. |
 | `preact` | `preact` and, for HMR, `@prefresh/core` and `@prefresh/utils`. For TSX, set `jsx: "react-jsx"` and `jsxImportSource: "preact"` in `tsconfig.json`. Nasti doesn't alias React to Preact automatically. |
 
-For Vue's opt-in Vize beta, use Node.js 22.12+ and run `pnpm add -D @vizejs/native@0.878.0` in the app. Set `environments.client.vue.compiler` to `'vize'` only for client-side VDOM components. Vize doesn't convert static template URLs such as `<img src="./logo.png">` into imports. Import `logo` from `./logo.png` in the script and bind `<img :src="logo">` so the production build includes the image. Hot updates reset component-local state. Keep the default `@vue/compiler-sfc` for SSR, Vapor, or Node.js 20.
+For Vue's opt-in Vize beta, use Node.js 22.12+ and run `pnpm add -D @vizejs/native@0.935.0` in the app. Set `environments.client.vue.compiler` to `'vize'` only for client-side VDOM components. Vize doesn't convert static template URLs such as `<img src="./logo.png">` into imports. Import `logo` from `./logo.png` in the script and bind `<img :src="logo">` so the production build includes the image. Hot updates reset component-local state. Keep the default `@vue/compiler-sfc` for SSR, Vapor, or Node.js 20.
 
-Use `tanstackRouter()` for a Router SPA and keep its `index.html`. For native Start, use `tanstackStart()` instead and verify both server and client builds. When upgrading to Nasti 3, check the Router generator version for both adapters and the Start compiler versions for native Start against the [migration guide](https://github.com/zixiao-labs/Nasti/blob/v3.3.0/MIGRATION_3.0.md).
+Use `tanstackRouter()` for a Router SPA and keep its `index.html`. For native Start, use `tanstackStart()` instead and verify both server and client builds. Check the [3.4 dependency matrix](https://github.com/zixiao-labs/Nasti/blob/v3.4.0/playground/tanstack-react/README.md) or keep the original [3.0 compiler pair](https://github.com/zixiao-labs/Nasti/blob/v3.4.0/MIGRATION_3.0.md). Do not mix versions across pairs.
 
 For Electron, configure the `electron` entries and use `nasti electron` for dev and `nasti electron-build` for production.
 

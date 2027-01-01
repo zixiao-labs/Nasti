@@ -3,6 +3,8 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import connect from 'connect'
 import sirv from 'sirv'
+import { assertPublicCopyComplete } from '../core/public-dir.js'
+import { START_SERVER_DIR, START_SERVER_ENTRY, startManifestPath } from '../core/start-output.js'
 import { dispatchFetch } from './fetch-handler.js'
 
 /**
@@ -17,17 +19,17 @@ import { dispatchFetch } from './fetch-handler.js'
  */
 export async function createTanStackStartPreview(outDir: string): Promise<connect.Server> {
   const directory = path.resolve(outDir)
-  const metadata = JSON.parse(
-    fs.readFileSync(path.join(directory, 'client/nasti-start.json'), 'utf8'),
-  )
+  const clientDir = path.join(directory, 'client')
+  assertPublicCopyComplete(clientDir)
+  const metadata = JSON.parse(fs.readFileSync(startManifestPath(directory), 'utf8'))
   if (metadata.version !== 1 || typeof metadata.base !== 'string') {
     throw new Error('[nasti:start] Invalid preview manifest.')
   }
   const { default: handler } = await import(
-    pathToFileURL(path.join(directory, 'server/server.mjs')).href
+    pathToFileURL(path.join(directory, START_SERVER_DIR, START_SERVER_ENTRY)).href
   )
   const app = connect()
-  app.use(metadata.base, sirv(path.join(directory, 'client'), { etag: true }))
+  app.use(metadata.base, sirv(clientDir, { etag: true }))
   app.use((req, res) => {
     void dispatchFetch(handler.fetch, req, res).catch((error) => {
       if (!res.headersSent) res.statusCode = 500

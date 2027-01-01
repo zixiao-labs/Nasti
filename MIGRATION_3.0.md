@@ -18,7 +18,7 @@ Nasti 会检查 Start 的私有编译器版本。`@tanstack/start-plugin-core@1.
 
 安装完成后，**切换到应用目录**，运行应用的类型检查和生产构建，再运行 `pnpm exec nasti preview`（npm 项目用 `npx nasti preview`）。预览默认读取应用目录下的 `dist`；如果构建使用了其他输出目录，请传入相同的路径，例如 `pnpm exec nasti preview --outDir dist-custom`。
 
-在预览中直接访问嵌套路由，确认 SSR 和 hydration 正常，并验证至少一个 `createServerFn` 调用。若暂时不能升级整组依赖，请继续锁定 `@nasti-toolchain/nasti@2.11.1`。
+在预览中直接访问嵌套路由，确认 SSR 和 hydration 正常，并验证至少一个 `createServerFn` 调用。若暂时不能升级整组依赖，请保留原编译器组合并使用 [2.x LTS](./SECURITY.md) 最新安全补丁。升级到 3.4 时也可使用[新版依赖组合](./playground/tanstack-react/README.md)，不要混用两组编译器版本。
 
 ## 原生 TanStack Router（不使用 Start）
 

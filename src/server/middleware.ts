@@ -8,9 +8,15 @@ import pc from 'picocolors'
 import type { EnvironmentInstance, ResolvedConfig } from '../types.js'
 import { PluginContainer } from '../core/plugin-container.js'
 import { ModuleGraph } from '../core/module-graph.js'
-import { transformCode, transformReactCode, shouldTransform } from '../core/transformer.js'
+import {
+  pluginInputMap,
+  transformCode,
+  transformReactCode,
+  shouldTransform,
+} from '../core/transformer.js'
 import { processHtml } from '../plugins/html.js'
-import { readDevHtml } from './static.js'
+import { isAppHtml, readDevHtml } from './static.js'
+import { decodeUrlPath } from '../core/public-dir.js'
 import { loadEnv, buildEnvDefine, ssrDefineOverrides } from '../core/env.js'
 import { removeTimestampQuery } from '../core/url.js'
 import { isAssetFile } from '../plugins/assets.js'
@@ -196,10 +202,14 @@ window.__vite_plugin_react_preamble_installed__ = true;
  * 变量 —— 规避 `import.meta` 属性赋值在某些引擎下不可写的问题，并统一 JSX/非 JSX
  * 路径的 hot 来源。
  */
-function buildReactRefreshWrapper(moduleUrl: string, transformedCode: string): string {
+function buildReactRefreshWrapper(
+  moduleUrl: string,
+  transformedCode: string,
+  map?: { mappings: string },
+): string {
   const urlLit = JSON.stringify(moduleUrl)
   const userCode = transformedCode.replace(/\bimport\.meta\.hot\b/g, '__nasti_hot__')
-  return `import * as RefreshRuntime from "/@react-refresh";
+  const prelude = `import * as RefreshRuntime from "/@react-refresh";
 import { createHotContext as __nasti_createHotContext__ } from "/@nasti/client";
 const __nasti_hot__ = __nasti_createHotContext__(${urlLit});
 
@@ -214,7 +224,9 @@ window.$RefreshReg$ = (type, id) => {
 };
 window.$RefreshSig$ = RefreshRuntime.createSignatureFunctionForTransform;
 
-${userCode}
+`
+  if (map) map.mappings = ';'.repeat(prelude.split('\n').length - 1) + map.mappings
+  return `${prelude}${userCode}
 
 window.$RefreshReg$ = prevRefreshReg;
 window.$RefreshSig$ = prevRefreshSig;
@@ -324,7 +336,7 @@ export function transformMiddleware(ctx: TransformMiddlewareContext) {
     }
 
     // 处理 HTML 请求
-    if (url === '/' || url.endsWith('.html')) {
+    if (isAppHtml(ctx.config.root, decodeUrlPath(url))) {
       const html = await readDevHtml(ctx.config.root, ctx.config.environments.client?.html)
       if (html) {
         let processedHtml = html
@@ -593,25 +605,28 @@ export async function transformRequest(
       development: true,
       reactRefresh: useRefresh,
       sourcemap: true,
-      target: ctx.environment?.options.build.target ?? config.build.target,
+      inputMap: pluginInputMap(map),
+      build: ctx.environment?.options.build ?? config.build,
       onWarning: (message) => config.logger.warn(`[nasti:react] ${message}`),
     })
     if (result) {
       code = result.code
-      if (result.map) map = JSON.parse(result.map)
+      const transformedMap = result.map ? JSON.parse(result.map) : undefined
+      if (transformedMap) map = transformedMap
       if (useRefresh) {
         // 把模块包装起来：安装 $RefreshReg$/$RefreshSig$、建 hot context、尾部触发 performReactRefresh
-        code = buildReactRefreshWrapper(stableUrl, code)
+        code = buildReactRefreshWrapper(stableUrl, code, transformedMap)
         wrappedWithRefresh = true
       }
     }
-  } else if (shouldTransform(filePath)) {
+  } else if (shouldTransform(filePath, code)) {
     const result = transformCode(filePath, code, {
       sourcemap: true,
+      inputMap: pluginInputMap(map),
       preserveJsx: config.framework === 'solid',
       jsxRuntime: 'automatic',
       jsxImportSource: 'vue',
-      target: ctx.environment?.options.build.target ?? config.build.target,
+      build: ctx.environment?.options.build ?? config.build,
     })
     code = result.code
     if (result.map) map = JSON.parse(result.map)

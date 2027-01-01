@@ -125,7 +125,7 @@ fn stream(root: &Path, entry: &Entry, mut output: impl Write) -> Result<Value> {
         whole.update(&buffer[..n]);
         // Match @electron/asar: emit an empty block only for an empty file.
         if n > 0 || blocks.is_empty() {
-            blocks.push(format!("{:x}", Sha256::digest(&buffer[..n])));
+            blocks.push(hex::encode(Sha256::digest(&buffer[..n])));
         }
         output.write_all(&buffer[..n])?;
         total += n as u64;
@@ -140,7 +140,7 @@ fn stream(root: &Path, entry: &Entry, mut output: impl Write) -> Result<Value> {
     );
     check(root, entry)?;
     Ok(
-        json!({"algorithm":"SHA256", "hash":format!("{:x}", whole.finalize()),
+        json!({"algorithm":"SHA256", "hash":hex::encode(whole.finalize()),
         "blockSize":BLOCK, "blocks":blocks}),
     )
 }

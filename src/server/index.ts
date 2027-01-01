@@ -24,6 +24,7 @@ import { handleFileChange } from './hmr.js'
 import { resolvePluginList } from '../plugins/builtins.js'
 import { getPluginApi } from '../core/plugin-api.js'
 import { buildEnvDefine, loadEnv, ssrDefineOverrides } from '../core/env.js'
+import { checkPublicSource } from '../core/public-dir.js'
 import { clearLinkedPackageRootsCache, getLinkedPackageRoots, isUnderRoot } from './fs-allow.js'
 
 /**
@@ -36,6 +37,7 @@ import { clearLinkedPackageRootsCache, getLinkedPackageRoots, isUnderRoot } from
 export async function createServer(inlineConfig: NastiConfig = {}): Promise<DevServer> {
   const startTime = performance.now()
   const config = await resolveConfig(inlineConfig, 'serve')
+  checkPublicSource(config.root)
   const logger = config.logger
 
   // 组装内置插件 + 用户插件（per-env 统一拼装函数）

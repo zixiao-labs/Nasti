@@ -36,18 +36,18 @@ Nasti resolves compiler tools relative to that application's `package.json`.
 
 ```sh
 pnpm --filter <app> add react@^19 react-dom@^19
-pnpm --filter <app> add -E @tanstack/react-start@1.170.1 @tanstack/react-router@1.171.0
-pnpm --filter <app> add -D -E @nasti-toolchain/nasti@3.0.0 @tanstack/start-plugin-core@1.173.1 @tanstack/router-generator@1.169.1
+pnpm --filter <app> add -E @tanstack/react-start@1.170.3 @tanstack/react-router@1.172.1
+pnpm --filter <app> add -D -E @nasti-toolchain/nasti@3.4.0 @tanstack/start-plugin-core@1.173.3 @tanstack/router-generator@1.169.3
 # Optional:
-pnpm --filter <app> add -E @tanstack/redact@0.3.1
+pnpm --filter <app> add -E @tanstack/redact@0.5.1
 ```
 
 If upgrading an existing app, change the related manifest entries together
 before installing. See the [3.0 migration guide](../../MIGRATION_3.0.md).
 
-For Solid, replace the React runtimes with `solid-js@1.9.20`,
-`@tanstack/solid-start@1.170.1`, `@tanstack/solid-router@1.170.44`; add
-`@babel/core@^7.29.7`, `babel-preset-solid@1.9.19`, `solid-refresh@0.7.8`
+For Solid, replace the React runtimes with `solid-js@1.9.21`,
+`@tanstack/solid-start@1.170.3`, `@tanstack/solid-router@1.171.1`; add
+`@babel/core@^7.29.21`, `babel-preset-solid@1.9.19`, `solid-refresh@0.7.8`
 as application devDependencies. TypeScript needs `jsx: "preserve"` and
 `jsxImportSource: "solid-js"`. The document shell must include
 `HydrationScript` from `solid-js/web`.
@@ -95,7 +95,8 @@ automatic extraction of route components is not implemented in this release.
   streaming Node ↔ Fetch HTTP, asset serving and source invalidation.
 - The compiler host is **not a public TanStack export**. Nasti deliberately
   loads the shipped ESM host by file URL and checks
-  `start-plugin-core@1.173.1` / its `router-plugin@1.170.1` dependency.
+  `start-plugin-core@1.173.3` / its `router-plugin@1.170.3` dependency
+  (or the original `1.173.1` / `1.170.1` pair).
   Do not broaden these versions without revalidating the contract.
 - No Vite package is installed by these workspaces. Redact's `/vite` module
   supplies a self-contained alias/feature resolver with no Vite runtime import;

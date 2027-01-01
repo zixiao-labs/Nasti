@@ -51,6 +51,8 @@ npx nasti dev
 npx nasti build
 ```
 
+3.x 是当前功能版本；2.x 进入 [LTS 安全维护](./SECURITY.md)，保留旧版 TanStack 编译器基线。
+
 ### Agent Skill（pnpm）
 
 从 2.11.0 起，Nasti 随 npm 包提供 [`nasti` Agent Skill](./skills/nasti/SKILL.md)，供编码 Agent 查阅配置、命令、框架用法和 Vite 迁移注意事项。3.3.1 还补充了 `--bundle` 代理配置、HMR 和插件诊断、Vue Vize、TanStack 迁移及 Rolldown 分块指南。使用 [pnpm 12.11.0 或更新版本](https://pnpm.io/agent-skills)：
@@ -76,6 +78,20 @@ my-project/
 ├── public/             # 静态资源（原样复制）
 └── nasti.config.ts     # 配置文件（可选）
 ```
+
+项目根目录的 `public/` 无需配置。用 `/icons/logo.svg` 引用 `public/icons/logo.svg`，
+不要加 `/public/` 前缀。开发时直接提供原文件；构建时将目录内容原样复制到客户端输出目录
+（默认 `dist/`），保留子目录和文件名，不加哈希。入口 HTML 中的相对脚本路径按原 HTML
+所在目录解析。公共脚本不打包，输出到 `index.html` 时按 `base` 改写；指向公共文件的
+根路径（包括 `img` 和 `source` 的 `srcset` 候选项）也按 `base` 改写。
+`public/` 根目录本身不能是符号链接，否则开发服务器和构建都会报错。构建跳过目录内的
+符号链接、`.env`、私钥及保留名称 `nasti-start.json`、`server/server.mjs`、
+`.nasti-public.json` 和 `.nasti-public.tmp`。输出目录与 `public/` 不能相互包含。
+
+使用 `emptyOutDir: false` 时，请保留 `.nasti-public.json`。复制报错后可修复原因并重试；
+下次构建会移除已从 `public/` 删除且未在输出中修改的副本，包括上次报错前已复制的文件。
+如果进程被强制终止或清单写入失败，输出中可能残留 `.nasti-public.tmp`。此时不能继续
+复用或预览该目录；请在空目录重新构建，不要只删除标记。只部署成功构建的产物。
 
 ## Configuration
 
@@ -136,6 +152,15 @@ export default defineConfig({
   },
 })
 ```
+
+Rolldown 1.6 支持标准装饰器和 `accessor` 字段。默认 `build.target: 'es2022'`
+会转译它们；`'esnext'` 会保留语法。可通过 `build.rolldownOptions.transform.decorator.lower`
+显式选择转译或保留。旧版 TypeScript 装饰器仍由 `experimentalDecorators` 或 `decorator.legacy` 控制。
+
+升级注意：CJS、IIFE 和 UMD 入口同时有默认导出和 `export * from '外部包'` 时，
+现在会保留外部命名导出，请通过 `.default` 读取默认值。可设置 `output.exports: 'named'`，
+不能使用 `'default'`；IIFE / UMD 还应配置 `output.globals`。
+带 `with { type: 'json' }` 的 JSON 导入请使用默认导出。
 
 Rolldown 1.5 将 `experimentalInlineCommonChunks` 改名为 `inlineChunks`。
 它会把符合条件的小型公共 chunk 复制到引用方，保留动态导入边界。此优化默认关闭；
@@ -219,7 +244,7 @@ nasti electron [root] [--port 3000] [--no-spawn] [--no-restart]
 nasti electron-build [root] [--outDir dist] [--minify | --no-minify]
 ```
 
-`nasti dev --bundle`（或 `experimental.bundledDev: true`）使用 Rolldown 1.5 的实验开发引擎。
+`nasti dev --bundle`（或 `experimental.bundledDev: true`）使用 Rolldown 1.6 的实验开发引擎。
 动态导入按需编译，默认运行时收到变更后刷新整页，不保留组件状态。若使用反向代理，
 请转发 WebSocket、`GET /__rolldown_hmr_patch.js` 和 `POST /__rolldown_hmr_have`，
 不要缓存响应。旧版 `id` / `clientId` 懒编译接口已移除。默认开发模式不受影响。
@@ -372,11 +397,17 @@ const transformPlugin: NastiPlugin = {
 ```
 
 构建时，`resolveId`、`load`、`transform`、`buildStart`、`buildEnd`、
-`closeBundle`、`renderChunk`、`augmentChunkHash`、`generateBundle` 和 `onLog` 的对象式
+`closeBundle`、`renderChunk`、`renderBundle`、`augmentChunkHash`、`generateBundle` 和 `onLog` 的对象式
 metadata 会转发给 Rolldown；开发管线对 `resolveId`、`load`、`transform` 应用
 `order` 和过滤条件。`renderChunk` 是构建期钩子。请移除 `sequential`，钩子始终按顺序执行。
 Rolldown 管线的 `resolveId` 可读取 `options.importerPhase`，`load` 和 `transform`
 可读取 `options.phase`。默认开发管线不提供这些额外信息，请使用可选链。
+
+Rolldown 1.6 的实验钩子 `renderBundle(options, bundle)` 可在所有 `renderChunk` 结束后、
+压缩和计算哈希之前查看本轮输出的全部 chunk。例如，跨 chunk 收集预加载信息时，
+返回以临时 `chunk.fileName` 为键、`{ code, map? }` 为值的 `Map`，不要原地修改
+`bundle`、替换哈希占位符或改变导入导出关系。需要最终文件名时使用 `generateBundle`。
+可从 `@nasti-toolchain/nasti` 导入 `RenderedBundle` 类型。
 
 ### 开发工具接口
 
@@ -434,17 +465,22 @@ export default defineConfig({
 })
 ```
 
-Start 的当前验证基线为 React / Solid Start `1.170.1`，需要 Node `>=22.12`，
-以及应用内显式安装的 `@tanstack/start-plugin-core@1.173.1`、
-`@tanstack/router-generator@1.169.1`。原生适配复用上游的**私有编译器 host**，
+Start 的当前验证基线为 React / Solid Start `1.170.3`，需要 Node `>=22.12`，
+以及应用内显式安装的 `@tanstack/start-plugin-core@1.173.3`、
+`@tanstack/router-generator@1.169.3`。保留 [3.0 原有版本组合](./MIGRATION_3.0.md) 的支持。
+原生适配复用上游的**私有编译器 host**，
 而非其 Vite 插件；编译器版本不匹配会立即报错，升级前须重跑集成测试。
 从 Nasti 2.x 升级时，请按 [3.0 迁移指南](./MIGRATION_3.0.md) 一次更新整组依赖。
 默认查找 `src/router.ts[x]` 的 `getRouter()`、`src/routes/`，
 自动提供 client / server / start 默认入口，不需要 `index.html`。
 
 `nasti build` 输出 `dist/client/` 和 `dist/server/server.mjs`；
-后者导出 `{ fetch(request) }`。`nasti preview` 自动识别该结构并提供 SSR，
-只对外服务 client 文件。开发浏览器使用经过 Start 编译隔离的原生客户端模块图：
+后者导出 `{ fetch(request) }`。`nasti preview` 根据服务端构建生成的
+`dist/server/nasti-start.json` 启用 SSR，只对外服务 client 文件。`dist/client/nasti-start.json`
+仅用于阻止旧版 Preview 将整个 `dist/` 当作静态站点，不授权加载服务端代码。请保留两个文件，
+用同一版本构建和预览。升级或回滚时，请用目标版本在空目录重新构建，或同时恢复对应版本的
+完整产物；不要混用不同版本的 CLI 和产物，也不要直接静态托管 `dist/` 或 `dist/server/`。
+开发浏览器使用经过 Start 编译隔离的原生客户端模块图：
 兼容的 React / Solid 组件与手工 lazy route 更新走 Fast Refresh，保留组件状态；
 `createServerFn` 和服务端依赖变化会更新服务端 bundle / RPC 清单并刷新 loader 数据，
 不重载整个页面。路由增删、环境变量变化、不兼容的 HMR 边界或构建错误恢复仍可能
@@ -463,10 +499,10 @@ Rolldown 默认诊断遵循 Nasti 的 `logLevel` / `customLogger`。请使用 `o
 独立 Router SPA 使用 `plugins: [tanstackRouter()]`，保留自己的 `index.html` /
 客户端入口，不要与 `tanstackStart()` 重复注册。Solid 应用改为
 `framework: 'solid'`，Start 使用 `tanstackStart({ framework: 'solid' })`，
-并在应用内安装 `solid-js`、`@babel/core`、`babel-preset-solid`、`solid-refresh`。
+并在应用内安装 `solid-js@1`、`@babel/core@7`、`babel-preset-solid`、`solid-refresh`。
 普通 Solid SPA 使用原生模块服务与 Solid Refresh，服务端 JSX 则编译为 SSR。
 
-Redact 适配目前支持 React 19，示例使用 `@tanstack/redact@0.3.1`，转发 `preset` 和
+Redact 适配目前支持 React 19，示例使用 `@tanstack/redact@0.5.1`，转发 `preset` 和
 `features`。与官方 Start 集成一致，**普通 SSR 与客户端使用同一套 Redact
 语义**，RSC / `react-server` 环境仍保留真实 React；不能用于 Solid。
 独立 Redact SPA 自动使用 Nasti 的原生 bundled-dev 引擎，避免独立预打包的
@@ -632,11 +668,11 @@ export default defineConfig({
 
 ### Vapor Mode（测试版，需 Vue / `@vue/compiler-sfc` ≥ 3.6）
 
-请安装同版本的 Vue 和编译器。当前验证版本为 `3.6.0-rc.19`（详见 [Vue 文档](./website/pages/vue.html)）：
+请安装同版本的 Vue 和编译器。当前验证版本为 `3.6.0-rc.21`（详见 [Vue 文档](./website/pages/vue.html)）：
 
 ```bash
-npm install --save-exact vue@3.6.0-rc.19
-npm install --save-dev --save-exact @vue/compiler-sfc@3.6.0-rc.19
+npm install --save-exact vue@3.6.0-rc.21
+npm install --save-dev --save-exact @vue/compiler-sfc@3.6.0-rc.21
 ```
 
 [Vapor Mode](https://github.com/vuejs/core/releases) 是 Vue 3.6 的 opt-in 编译模式，跳过 Virtual DOM，生成直接 DOM 操作。Nasti 支持单文件标记与环境级强制：
@@ -663,7 +699,7 @@ export default defineConfig({
 
 启用后，终端 stdout 与浏览器控制台各打印一次：
 
-> Vapor is currently a beta feature in Vue and may contain bugs; the current beta version is v3.6.0-rc.19.
+> Vapor is currently a beta feature in Vue and may contain bugs; the current beta version is v3.6.0-rc.21.
 
 终端提示遵循 `logLevel`。如果检测到应用安装的 `vue` 与 Nasti 使用的 `@vue/compiler-sfc` 版本不同，终端会另外告警，提示将 Vue 运行时锁定到编译器的版本；普通 Vue SFC 不受影响。
 Vapor Mode **不适合 SSR**，仅建议用于试验或局部性能热点。
@@ -673,7 +709,7 @@ Vapor Mode **不适合 SSR**，仅建议用于试验或局部性能热点。
 默认仍使用 `@vue/compiler-sfc`。[Vize](https://vizejs.dev/zh-CN/index.html) 是可按环境启用的 Rust SFC 编译器，不替换 Vue 运行时。需要 Node.js **22.12+**；在应用目录显式安装原生包：
 
 ```bash
-npm install -D --save-exact @vizejs/native@0.878.0
+npm install -D --save-exact @vizejs/native@0.935.0
 ```
 
 ```ts

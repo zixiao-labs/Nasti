@@ -87,6 +87,11 @@ for (const [framework, useRedact] of [
       const settings = config(root, framework, useRedact)
       settings.build = { ...settings.build, sourcemap: true }
       const result = await build(settings)
+      // 3.3.x selects static mode on a missing client marker and only accepts v1.
+      const readMarker = (dir) =>
+        JSON.parse(fs.readFileSync(path.join(root, 'dist', dir, 'nasti-start.json'), 'utf8'))
+      assert.deepEqual(readMarker('client'), { version: 2 })
+      assert.deepEqual(readMarker('server'), { version: 1, base: '/' })
       const client = result.output
         .filter((item) => item.type === 'chunk')
         .map((item) => item.code)
@@ -806,7 +811,10 @@ test(
   `,
     )
     const settings = { ...config(root, 'react'), base: '/app/' }
+    fs.mkdirSync(path.join(root, 'public'))
+    fs.writeFileSync(path.join(root, 'public/robots.txt'), 'START_PUBLIC')
     const result = await build(settings)
+    assert.equal(fs.existsSync(path.join(root, 'dist/server/robots.txt')), false)
     const client = result.output
       .filter((item) => item.type === 'chunk')
       .map((item) => item.code)
@@ -816,6 +824,16 @@ test(
     t.after(() => preview.close())
     assert.match(await (await fetch(preview.url + '/app/')).text(), /SSR_OK/)
     assert.equal(await (await fetch(preview.url + '/app/api')).text(), 'API_OK')
+    assert.equal(await (await fetch(preview.url + '/app/robots.txt')).text(), 'START_PUBLIC')
+    const dev = await createServer({
+      ...config(root, 'react'),
+      base: '/app/',
+      server: { host: '127.0.0.1' },
+    })
+    t.after(() => dev.close())
+    await dev.listen(0)
+    const asset = await fetch(`http://127.0.0.1:${dev.config.server.port}/app/robots.txt`)
+    assert.equal(await asset.text(), 'START_PUBLIC')
     if (browsers) {
       // checkBrowser's relative navigation is produced by Router's own basepath.
       await checkBrowser(t, preview.url + '/app/')
@@ -1197,7 +1215,7 @@ test(
     )
     await assert.rejects(
       resolveConfig(config(root, 'react'), 'build'),
-      /Expected @tanstack\/start-plugin-core@1\.173\.1/,
+      /Expected @tanstack\/start-plugin-core@1\.173\.3 or 1\.173\.1, received 0\.0\.0/,
     )
   },
 )

@@ -24,9 +24,9 @@ import { resolveMinifyOption } from '../core/minify.js'
 import { resolvePluginList } from '../plugins/builtins.js'
 import { NastiEnvironment } from '../core/environment.js'
 import { createCssEngine, getCssMetadata, type CssEngine } from '../core/css-engine.js'
-import { htmlPlugin, readHtmlFile, processHtml } from '../plugins/html.js'
+import { readHtmlFile, processHtml, resolveHtmlEntries, rewriteHtmlUrls } from '../plugins/html.js'
 import { reactPlugin } from '../plugins/react.js'
-import { transformCode, shouldTransform } from '../core/transformer.js'
+import { transformCode, shouldPreTransform } from '../core/transformer.js'
 import { loadEnv, buildEnvDefine, ssrDefineOverrides } from '../core/env.js'
 import { getPluginHook, type RolldownHookName } from '../core/plugin-hooks.js'
 import {
@@ -38,6 +38,7 @@ import {
 import { createDebugger } from '../core/debug.js'
 import { tracePluginHook } from '../core/devtools.js'
 import { getPluginApi, orderPlugins } from '../core/plugin-api.js'
+import { assertPublicOutput, containsPath, copyPublicDir } from '../core/public-dir.js'
 import { createSsrExternal } from '../core/ssr-external.js'
 import { getSsrConditions } from '../core/ssr-resolve.js'
 import { withRolldownLogger } from '../core/rolldown-logger.js'
@@ -228,6 +229,7 @@ export function toRolldownPlugins(
     // closeBundle 在 bundle.close() 时触发 —— PWA manifest/SW 等终态产物依赖
     closeBundle: wrap(plugin, 'closeBundle'),
     renderChunk: wrap(plugin, 'renderChunk'),
+    renderBundle: wrap(plugin, 'renderBundle'),
     augmentChunkHash: wrap(plugin, 'augmentChunkHash'),
     generateBundle: wrap(plugin, 'generateBundle'),
     onLog: wrap(plugin, 'onLog'),
@@ -357,22 +359,20 @@ function prepareBuildOutputDirectories(config: ResolvedConfig, buildableNames: s
 
   // 没有 Web client 时，app finalizer 仍写入 top-level outDir；必须清理旧聚合产物。
   if (!clientIsBuilt && config.build.emptyOutDir) {
-    directories.add(path.resolve(config.root, config.build.outDir))
+    const outDir = path.resolve(config.root, config.build.outDir)
+    assertPublicOutput(config.root, outDir)
+    directories.add(outDir)
   }
 
   for (const name of buildableNames) {
     const environment = config.environments[name]
     const outDir = path.resolve(config.root, environment.build.outDir)
+    if (!environment.driver) assertPublicOutput(config.root, outDir)
     if (!environment.build.emptyOutDir) {
       protectedPaths.add(outDir)
       continue
     }
     if (!environment.driver) directories.add(outDir)
-  }
-
-  const containsPath = (parent: string, child: string) => {
-    const relative = path.relative(parent, child)
-    return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative))
   }
 
   // 父目录清理一次即可覆盖其子环境目录，防止后构建环境删除前一环境产物。
@@ -423,23 +423,7 @@ export function resolveClientEntries(config: ResolvedConfig, html: string | null
   const configuredEntries = config.environments.client?.entry ?? []
   if (configuredEntries.length > 0) return configuredEntries
 
-  const entryPoints: string[] = []
-  const htmlFile = config.environments.client?.html
-  const htmlDir = htmlFile ? path.dirname(htmlFile) : config.root
-  if (html) {
-    const scriptMatches = html.matchAll(/<script[^>]+src=["']([^"']+)["'][^>]*>/gi)
-    for (const match of scriptMatches) {
-      const src = match[1]
-      if (src && !src.startsWith('http')) {
-        const cleanSrc = src.split(/[?#]/, 1)[0]
-        entryPoints.push(
-          cleanSrc.startsWith('/')
-            ? path.resolve(config.root, cleanSrc.replace(/^\//, ''))
-            : path.resolve(htmlDir, cleanSrc),
-        )
-      }
-    }
-  }
+  const entryPoints = html ? resolveHtmlEntries(config, html) : []
   if (entryPoints.length === 0) {
     const fallbackEntries = [
       'src/main.ts',
@@ -466,10 +450,10 @@ function createOxcTransformPlugin(config: ResolvedConfig, environment: NastiEnvi
   return {
     name: 'nasti:oxc-transform',
     transform(code: string, id: string) {
-      if (!shouldTransform(id)) return null
+      if (!shouldPreTransform(id)) return null
       const result = transformCode(id, code, {
         sourcemap: !!environment.options.build.sourcemap,
-        target: environment.options.build.target,
+        build: environment.options.build,
         // Framework plugins own JSX; Preact's post hook must see it intact.
         preserveJsx: config.framework === 'solid' || config.framework === 'preact',
         jsxRuntime: 'automatic',
@@ -643,6 +627,8 @@ async function buildClientEnvironment(
     }
 
     const allPlugins = clientEnv.plugins
+    // Start dev serves public/ directly. Do not duplicate it in each dev generation.
+    if (report === 'build') copyPublicDir(config.root, outDir)
 
     // 原生体积报告插件（守卫导入；不可用时走 JS 表格 fallback）
     const nativeReporter =
@@ -671,10 +657,10 @@ async function buildClientEnvironment(
     if (html) {
       let processedHtml = html
 
-      // 执行 transformIndexHtml 钩子：用户插件 + 内置 htmlPlugin
-      const htmlPlugins = [...allPlugins.filter((p) => p.transformIndexHtml), htmlPlugin(config)]
-      for (const p of htmlPlugins) {
-        const result = await p.transformIndexHtml!(processedHtml)
+      // 用户插件可以修改或注入资源标签，随后统一解析并改写 URL。
+      for (const p of allPlugins) {
+        if (!p.transformIndexHtml) continue
+        const result = await p.transformIndexHtml(processedHtml)
         if (typeof result === 'string') {
           processedHtml = result
         } else if (result && 'html' in result) {
@@ -684,23 +670,17 @@ async function buildClientEnvironment(
         }
       }
 
+      const entryFileNames = new Map<string, string>()
+      for (const chunk of output) {
+        if (chunk.type === 'chunk' && chunk.isEntry && chunk.facadeModuleId) {
+          entryFileNames.set(path.normalize(chunk.facadeModuleId), chunk.fileName)
+        }
+      }
+      processedHtml = rewriteHtmlUrls(processedHtml, config, entryFileNames)
+
       // 注入抽取出的 CSS：entry chunk 的 css → 静态 <link rel="stylesheet">
       if (clientEnv.options.build.css.inject !== false) {
         processedHtml = injectCssLinks(processedHtml, cssEngine, config)
-      }
-
-      // 替换 script src 为打包后的路径（支持多入口）
-      for (const chunk of output) {
-        if (chunk.type === 'chunk' && chunk.isEntry && chunk.facadeModuleId) {
-          processedHtml = replaceEntryScript(
-            processedHtml,
-            chunk.facadeModuleId,
-            chunk.fileName,
-            config,
-            htmlFile,
-            config.base,
-          )
-        }
       }
 
       fs.writeFileSync(path.resolve(outDir, 'index.html'), processedHtml)
@@ -826,33 +806,4 @@ function injectCssLinks(html: string, cssEngine: CssEngine, config: ResolvedConf
     }
   }
   return cssLinkTags.length > 0 ? processHtml(html, cssLinkTags) : html
-}
-
-function escapeRegExp(string: string): string {
-  return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
-
-export function replaceEntryScript(
-  html: string,
-  facadeModuleId: string,
-  fileName: string,
-  config: ResolvedConfig,
-  htmlFile: string,
-  urlPrefix: string,
-): string {
-  const rootRelative = path.relative(config.root, facadeModuleId).split(path.sep).join('/')
-  const resolvedHtmlFile = path.resolve(config.root, htmlFile)
-  const htmlRelative = path
-    .relative(path.dirname(resolvedHtmlFile), facadeModuleId)
-    .split(path.sep)
-    .join('/')
-  const candidates = new Set([rootRelative, `/${rootRelative}`, htmlRelative, `./${htmlRelative}`])
-  let processed = html
-  for (const candidate of candidates) {
-    processed = processed.replace(
-      new RegExp(`(src=["'])${escapeRegExp(candidate)}([?#][^"']*)?(["'])`, 'g'),
-      `$1${urlPrefix}${fileName}$3`,
-    )
-  }
-  return processed
 }

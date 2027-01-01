@@ -16,6 +16,7 @@ export type RolldownHookName =
   | 'buildEnd'
   | 'closeBundle'
   | 'renderChunk'
+  | 'renderBundle'
   | 'augmentChunkHash'
   | 'generateBundle'
   | 'onLog'

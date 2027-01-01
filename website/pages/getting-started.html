@@ -77,6 +77,10 @@
 │   └── App.tsx
 ├── public/             <span class="comment"># 静态资源</span>
 └── nasti.config.ts     <span class="comment"># 配置文件（可选）</span></pre></div>
+    <p>自动识别项目根目录的 <code>public/</code>。例如 <code>public/icons/logo.svg</code>
+      在开发时通过 <code>/icons/logo.svg</code> 访问，构建后默认位于
+      <code>dist/icons/logo.svg</code>。无需导入或添加 <code>/public/</code> 前缀。
+      构建时保留原文件名，跳过符号链接和敏感文件。</p>
 
     <h2>入口 HTML</h2>
     <p>在项目根目录创建 <code>index.html</code>：</p>
