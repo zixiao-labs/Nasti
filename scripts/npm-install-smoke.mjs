@@ -26,7 +26,9 @@ function npm(args, cwd) {
 try {
   // A tarball, not a file:directory link, prevents workspace dependencies from
   // hiding missing peers or selecting the root's development compiler.
-  const [packed] = JSON.parse(npm(['pack', '--json', '--ignore-scripts', '--pack-destination', root], repo))
+  const result = JSON.parse(npm(['pack', '--json', '--ignore-scripts', '--pack-destination', root], repo))
+  // npm 12 keys pack metadata by package name; npm 10 and 11 return an array.
+  const packed = Array.isArray(result) ? result[0] : result[pkg.name]
   assert.ok(packed.files.some(({ path }) => path === 'skills/nasti/SKILL.md'),
     'npm tarball must include the Nasti agent skill at the path pnpm discovers')
   const tarball = path.join(root, packed.filename)
@@ -54,7 +56,10 @@ try {
     ], app)
 
     const lock = JSON.parse(fs.readFileSync(path.join(app, 'package-lock.json'), 'utf8'))
-    assert.equal(lock.packages[`node_modules/${pkg.name}`].version, pkg.version)
+    const installed = lock.packages[`node_modules/${pkg.name}`]
+    assert.equal(installed.version, pkg.version)
+    // Consumers do not inherit the workspace lockfile or its overrides.
+    assert.equal(installed.dependencies.ws, '^8.23.4', `${name}: enforce the LTS ws security floor`)
     for (const peer of Object.keys(pkg.peerDependencies)) {
       if (compiler && peer === 'oxc-transform-react') continue
       assert.ok(!lock.packages[`node_modules/${peer}`], `${name}: ${peer} must stay opt-in`)

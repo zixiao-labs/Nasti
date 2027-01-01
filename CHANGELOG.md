@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.11.2
+
+- **Security:** Require `ws` `^8.23.4` to pick up fixes for WebSocket denial
+  of service. Refresh your lockfile when upgrading.
+- Patch transitive dependencies used by the private Electron packager and
+  the TanStack, Solid and WebGPU playgrounds. Keep the 2.x TanStack compiler
+  pair, Rolldown, Vue and Node.js requirements unchanged.
+- Install this maintenance line with `@nasti-toolchain/nasti@lts`. The
+  `latest` tag remains on 3.x.
+
 ## 2.11.1
 
 - Fix a race where parallel loads of `nasti.config.ts` or `nasti.config.mts`
