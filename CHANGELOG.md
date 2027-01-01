@@ -20,9 +20,14 @@
 - Support React Compiler `0.164.x`, Vize `0.935.0`, Redact `0.5.1` and the
   TanStack Start `1.170.3` compiler pair alongside the previous 3.x baseline.
   Update Vue and compiler-sfc together to `3.6.0-rc.21`.
+- **Vue:** Only add a scope ID to components with scoped styles. Adding or
+  removing `scoped` during HMR now reloads the component so the DOM attributes
+  match the new styles without a page refresh.
 - Update the workspace to TypeScript 7 and Preact 11. Keep the published
-  Node.js requirements unchanged. Update `ws` and patch transitive dependencies
-  in the Solid and WebGPU playgrounds.
+  Node.js requirements unchanged.
+- **Security:** Raise the runtime `ws` minimum to `8.23.4`. Patch workspace-only
+  dependencies in the Solid and WebGPU playgrounds, `js-yaml` in both TanStack
+  playgrounds, and `glob` and `minimatch` in the private ASAR compatibility tests.
 - Maintain [2.x LTS](./SECURITY.md) separately for security backports.
 
 ## 3.3.1
