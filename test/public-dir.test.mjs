@@ -109,6 +109,50 @@ test('only real HTML attributes are rewritten, including unquoted URLs', async (
   )
 })
 
+test('noscript rebases fallback assets without adding script entries or rewriting text', async (t) => {
+  const { root, files, config } = fixture(t)
+  fs.writeFileSync(path.join(files, 'fallback.css'), 'body { color: navy }')
+  const text = `<style>body::before { content: '<a href="/help.html">' }</style>
+    <textarea><a href="/help.html"></textarea>
+    <script>const example = '<a href="/help.html">'</script>
+    <script src="/missing.js"></script>`
+  fs.writeFileSync(
+    path.join(root, 'index.html'),
+    `<head><noscript><link rel="stylesheet" href="/fallback.css"></noscript></head>
+     <body><noscript><a href="/help.html">Help</a>${text}</noscript>
+     <script src="/main.js"></script></body>`,
+  )
+  const { output } = await build({ ...config, base: '/app/' })
+  assert.equal(output.filter((item) => item.isEntry).length, 1)
+  const html = fs.readFileSync(path.join(root, 'dist/index.html'), 'utf8')
+  assert.ok(html.includes('<noscript><link rel="stylesheet" href="/app/fallback.css"></noscript>'))
+  assert.ok(html.includes(`<noscript><a href="/app/help.html">Help</a>${text}</noscript>`))
+})
+
+test('HTML URLs use decoded attributes for lookup and escape rewritten values', async (t) => {
+  const { root, files, config } = fixture(t)
+  fs.writeFileSync(path.join(files, 'a&b.png'), 'logo')
+  fs.writeFileSync(path.join(files, 'a&b.js'), 'window.vendor = true')
+  const untouched = '<a href="/missing&#38;file" data-src="/a&amp;b.png">Help</a>'
+  fs.writeFileSync(
+    path.join(root, 'index.html'),
+    `${untouched}
+     <img src="/a&amp;b.png?q=&quot;x&quot;&amp;v=1" srcset='/a&#38;b.png?q=&#39;x&#39; 2x'>
+     <img src=/a&amp;b.png#one&#32;two>
+     <script src="/a&amp;b.js"></script><script src="/m&#97;in.js"></script>`,
+  )
+  const { output } = await build({ ...config, base: '/app/' })
+  const entries = output.filter((item) => item.isEntry)
+  assert.equal(entries.length, 1)
+  assert.equal(
+    fs.readFileSync(path.join(root, 'dist/index.html'), 'utf8'),
+    `${untouched}
+     <img src="/app/a&amp;b.png?q=&quot;x&quot;&amp;v=1" srcset='/app/a&amp;b.png?q=&#39;x&#39; 2x'>
+     <img src=/app/a&amp;b.png#one&#32;two>
+     <script src="/app/a&amp;b.js"></script><script src="/app/${entries[0].fileName}"></script>`,
+  )
+})
+
 test('nested HTML resolves scripts relative to the HTML before checking public files', async (t) => {
   const { root, files, config } = fixture(t)
   fs.mkdirSync(path.join(root, 'pages'))
@@ -289,6 +333,25 @@ test('retained output removes only unchanged public copies, even after public/ i
   assert.equal(fs.existsSync(path.join(outDir, 'icons/app icon.png')), false)
   assert.equal(fs.readFileSync(path.join(outDir, 'robots.txt'), 'utf8'), 'managed elsewhere')
   assert.equal(fs.readFileSync(path.join(outDir, 'keep.txt'), 'utf8'), 'keep')
+})
+
+test('retained output prunes only empty parents when a public directory becomes a file', async (t) => {
+  const { root, files, config } = fixture(t)
+  const options = { ...config, build: { emptyOutDir: false } }
+  const asset = path.join(files, 'asset')
+  fs.mkdirSync(path.join(asset, 'nested'), { recursive: true })
+  fs.writeFileSync(path.join(asset, 'nested/file.txt'), 'old')
+  await build(options)
+
+  const keep = path.join(root, 'dist/icons/keep.txt')
+  fs.writeFileSync(keep, 'unrelated')
+  fs.rmSync(path.join(files, 'icons'), { recursive: true })
+  fs.rmSync(asset, { recursive: true })
+  fs.writeFileSync(asset, 'new')
+  await build(options)
+  assert.equal(fs.readFileSync(path.join(root, 'dist/asset'), 'utf8'), 'new')
+  assert.equal(fs.readFileSync(keep, 'utf8'), 'unrelated')
+  assert.equal(fs.existsSync(path.join(root, 'dist/icons/app icon.png')), false)
 })
 
 test('a symlinked public root fails before dev startup or build output cleanup', async (t) => {

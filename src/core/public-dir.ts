@@ -107,6 +107,21 @@ function copyStamp(stat: fs.BigIntStats): string {
   return `${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`
 }
 
+function removePublicCopy(outDir: string, name: string): void {
+  fs.unlinkSync(path.join(outDir, name))
+  // A former directory may now be a public file. Only prune the removed
+  // copy's ancestors, stopping as soon as another file still needs one.
+  for (let dir = path.dirname(name); dir !== '.'; dir = path.dirname(dir)) {
+    try {
+      fs.rmdirSync(path.join(outDir, dir))
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code
+      if (code === 'ENOTEMPTY' || code === 'EEXIST') break
+      throw error
+    }
+  }
+}
+
 /** A killed process or failed manifest commit leaves an untrusted partial output. */
 export function assertPublicCopyComplete(outDir: string): void {
   if (fs.lstatSync(path.join(outDir, PUBLIC_STAGING), { throwIfNoEntry: false })) {
@@ -189,7 +204,7 @@ export function copyPublicDir(root: string, outDir: string): void {
       const stat = regularFile(outDir, name)
       if (!stat || copyStamp(stat) !== stamp) continue
       if (regularFile(source, name)) files.set(name, stamp)
-      else fs.unlinkSync(path.join(outDir, name))
+      else removePublicCopy(outDir, name)
     }
   }
 

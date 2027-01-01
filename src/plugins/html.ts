@@ -26,11 +26,24 @@ const URL_ATTRIBUTES = new Map([
   ['iframe', ['src']],
 ])
 
+interface HtmlUrl {
+  tag: string
+  attr: string
+  value: string
+  quote: string
+  start: number
+  end: number
+}
+
 /** Let the HTML parser identify tags, but edit only the original value spans.
  * Serializing the tree would also change whitespace, entities and quoting. */
-function htmlUrls(html: string) {
-  const urls: { tag: string; attr: string; value: string; start: number; end: number }[] = []
-  const nodes = parse(html, { sourceCodeLocationInfo: true }).childNodes.slice()
+function htmlUrls(html: string, includeNoscript = false) {
+  const urls: HtmlUrl[] = []
+  // Parse fallback markup for public asset rebasing, never for entry discovery.
+  const nodes = parse(html, {
+    sourceCodeLocationInfo: true,
+    scriptingEnabled: !includeNoscript,
+  }).childNodes.slice()
   while (nodes.length) {
     const node = nodes.pop()!
     if (!('tagName' in node)) continue
@@ -38,19 +51,35 @@ function htmlUrls(html: string) {
     for (const child of children) nodes.push(child)
 
     const tag = node.tagName
-    for (const attr of URL_ATTRIBUTES.get(tag) ?? []) {
+    const attributes = URL_ATTRIBUTES.get(tag)
+    if (!attributes) continue
+    for (const { name: attr, value, namespace } of node.attrs) {
+      if (namespace || !attributes.includes(attr)) continue
       const location = node.sourceCodeLocation?.attrs?.[attr]
       if (!location) continue
       const { startOffset, endOffset } = location
       const prefix = /^[^=]+=\s*(["']?)/.exec(html.slice(startOffset, endOffset))
       if (!prefix) continue
       const start = startOffset + prefix[0].length
-      const end = endOffset - prefix[1].length
-      urls.push({ tag, attr, value: html.slice(start, end), start, end })
+      const quote = prefix[1]
+      const end = endOffset - quote.length
+      urls.push({ tag, attr, value, quote, start, end })
     }
   }
   // HTML tree order can differ from source order (e.g. inside a table).
   return urls.sort((a, b) => a.start - b.start)
+}
+
+/** parse5 decodes character references, including quotes and unquoted spaces. */
+function escapeHtmlUrl(value: string, quote: string): string {
+  const escaped = value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('\r', '&#13;')
+  if (quote === '"') return escaped.replaceAll('"', '&quot;')
+  if (quote === "'") return escaped.replaceAll("'", '&#39;')
+  return escaped.replace(/[\t\n\f "'`=]/g, (char) => `&#${char.charCodeAt(0)};`)
 }
 
 export function resolveHtmlEntries(config: ResolvedConfig, html: string): string[] {
@@ -87,6 +116,7 @@ export function rewriteHtmlUrls(
   entryFileNames: ReadonlyMap<string, string>,
 ): string {
   const build = config.command === 'build'
+  const rebaseAssets = build && config.base !== '/'
   function rebase(url: string) {
     return url.startsWith('/') && !url.startsWith('//') && isPublicFile(config.root, url)
       ? joinPublicPath(config.base, url)
@@ -95,7 +125,7 @@ export function rewriteHtmlUrls(
 
   let output = ''
   let cursor = 0
-  for (const { tag, attr, value, start, end } of htmlUrls(html)) {
+  for (const { tag, attr, value, quote, start, end } of htmlUrls(html, rebaseAssets)) {
     let url = value
     if (tag === 'script') {
       const script = resolveHtmlScript(config, value)
@@ -106,7 +136,7 @@ export function rewriteHtmlUrls(
         const fileName = entryFileNames.get(script.entry)
         if (fileName) url = (build ? config.base : '/') + fileName
       }
-    } else if (build && config.base !== '/') {
+    } else if (rebaseAssets) {
       // Only trailing commas delimit srcset candidates; commas inside a
       // data URL or query string are part of the URL.
       url =
@@ -118,7 +148,7 @@ export function rewriteHtmlUrls(
           : rebase(value)
     }
     if (url === value) continue
-    output += html.slice(cursor, start) + url
+    output += html.slice(cursor, start) + escapeHtmlUrl(url, quote)
     cursor = end
   }
   return output + html.slice(cursor)
